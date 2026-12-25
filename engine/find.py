@@ -78,14 +78,15 @@ def run(settings, store, packages):
     shutil.rmtree(NEW, ignore_errors=True)
     NEW.mkdir(parents=True)
     releases = store.releases()
-    items, errors, publish = [], [], False
+    items, errors, unfinished = [], [], False  # unfinished: stored by an earlier run, but not live yet
     lines = ["| Package | Result |", "| --- | --- |"]
     for package in packages:
         try:
             result, item, wanted = look(package, settings, store, releases)
-            publish = publish or wanted
             if item:
                 items.append(item)
+            elif wanted:
+                unfinished = True
         except Problem as exc:
             result = "PROBLEM: " + " ".join(str(exc).split())
             errors.append(package["name"])
@@ -100,18 +101,19 @@ def run(settings, store, packages):
         if folder.name not in keep:
             shutil.rmtree(folder)  # half-checked files of a package that had a problem
     (NEW / "plan.json").write_text(json.dumps(items, indent=2))
-    return "\n".join(lines), errors, publish
+    return "\n".join(lines), errors, bool(items), unfinished
 
 
 def main():
     settings = Settings()
-    summary, errors, publish = run(settings, GitHub(os.environ["GITHUB_REPOSITORY"]),
-                                   load_packages("packages", settings))
+    summary, errors, new, unfinished = run(settings, GitHub(os.environ["GITHUB_REPOSITORY"]),
+                                           load_packages("packages", settings))
     print(summary)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
             fh.write(summary + "\n")
-    output(publish=str(publish).lower(), errors=" ".join(errors))
+    output(publish=str(new or unfinished).lower(), unfinished=str(unfinished).lower(),
+           errors=" ".join(errors))
     if "--strict" in sys.argv and errors:
         sys.exit(1)
 

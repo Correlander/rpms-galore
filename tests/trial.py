@@ -8,11 +8,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from engine import find, publish
 from engine.common import Settings, load_packages
+from engine.try_new import try_new
 from tests.support import FolderStore, serve, test_signer
 
 
@@ -23,43 +23,29 @@ def main(folders):
         releases = Path(tmp) / "releases"
         releases.mkdir()
         store = FolderStore(releases, serve(releases))
-        signer = test_signer(Path(tmp) / "gnupg")
-        summary, errors, _ = find.run(settings, store, packages)
-        report = ["## Checked", summary]
-        failed = list(errors)
-        good = [p for p in packages if p["name"] not in errors]
-        if good:
-            names, _ = publish.build(settings, store, good, signer, "trial", "https://example.invalid")
-            if names.get("deb"):
-                shutil.copytree("work/apt", releases / "apt-next")
-            report += ["", "## Installed", "", "| Format | Package | Result |", "| --- | --- | --- |"]
-            jobs = [(fmt, name) for fmt in names for name in names[fmt]]
-
-            def install(job):
-                return subprocess.run(["bash", "engine/try_install.sh", job[0], "work/site", job[1]],
-                                      capture_output=True, text=True)
-
-            with ThreadPoolExecutor(3) as pool:
-                for (fmt, name), done in zip(jobs, pool.map(install, jobs)):
-                    report.append(f"| {fmt} | {name} | {'FAILED' if done.returncode else 'installed'} |")
-                    if done.returncode:
-                        failed.append(f"{name} ({fmt})")
-                        print(f"::group::{name} {fmt}\n{done.stdout[-6000:]}{done.stderr[-3000:]}\n::endgroup::")
-                        why = (done.stderr.strip().splitlines()[-12:] + ["--"]
-                               + done.stdout.strip().splitlines()[-12:])
-                        print(f"::error::{name} ({fmt}) did not install:%0A" + "%0A".join(why))
-        signer.close()
-    print("\n".join(report))
-    if os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
-            fh.write("\n".join(report) + "\n")
-    for line in report[1].splitlines():
-        if line.startswith("| ") and "| ---" not in line:
-            print(f"::notice::{line}")
+        summary, errors, *_ = find.run(settings, store, packages)
+        print(summary)
+        if os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
+                fh.write(summary + "\n")
+        for line in summary.splitlines():
+            if line.startswith("| ") and "| ---" not in line:
+                print(f"::notice::{line}")
+        installed, left_out = try_new()
+        broken = []
+        if installed:
+            signer = test_signer(Path(tmp) / "gnupg")
+            names, _ = publish.build(settings, store, packages, signer, "trial", "https://example.invalid",
+                                     left_out)
+            signer.close()
+            shutil.copytree("work/apt", releases / "apt-next")
+            broken = [f"the {fmt} repository" for fmt in names if subprocess.run(
+                ["bash", "engine/check_site.sh", fmt, "work/site", *names[fmt]], check=False).returncode]
+            print(f"::notice::In the finished repository: {names}")
+    failed = errors + left_out + broken
     if failed:
         print(f"::error::Problem with: {', '.join(failed)}")
         sys.exit(1)
-    print("::notice::Installed: " + ", ".join(f"{name} ({fmt})" for fmt, name in jobs))
 
 
 if __name__ == "__main__":

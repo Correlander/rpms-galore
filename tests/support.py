@@ -30,6 +30,9 @@ class FolderStore:
         for f in files:
             shutil.copy(f, self.folder / tag)
 
+    def markdown(self, text):
+        return text
+
 
 class Quiet(SimpleHTTPRequestHandler):
     def log_message(self, *args):
