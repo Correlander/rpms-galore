@@ -44,6 +44,10 @@ class JsonSource(unittest.TestCase):
         self.assertEqual(ask(both, PUBLISH_APT="false")["version"], "1.0.0")
         self.assertEqual(ask(both)["version"], "1.1.0")
 
+    def test_an_untidy_old_release_does_not_matter(self):
+        old = proton("1.0.0", "2026-11-01", formats=["rpm", "rpm"])
+        self.assertEqual(ask([old, proton("1.1.0", "2026-12-01")])["version"], "1.1.0")
+
     def test_bad_data_is_a_problem(self):
         for bad in ([], ["text"], [{"CategoryName": "Stable", "RolloutPercentage": 1}],
                     [proton("1.0; rm -rf /", "2026-12-01")], [proton("../1", "2026-12-01")],

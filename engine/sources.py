@@ -78,9 +78,9 @@ def pick(package, files):
     for fmt in FORMATS:
         pattern = package.get(fmt, {}).get("match", f"*.{fmt}")
         hits = [(u, c) for u, c in files if fnmatch(u.split("?")[0].rsplit("/", 1)[-1], pattern)]
-        if len(hits) > 1:
-            raise Problem(f"{len(hits)} files match {pattern}; set match under [{fmt}]")
-        if hits:
+        if len(hits) > 1:  # only matters if this turns out to be the version we want
+            chosen[fmt] = {"unclear": f"{len(hits)} files match {pattern}; set match under [{fmt}]"}
+        elif hits:
             chosen[fmt] = {"url": hits[0][0], **hits[0][1]}
     return chosen
 
@@ -186,7 +186,11 @@ def newest(package, settings, now=None):
         raise Problem(f"the vendor's data does not look as expected: {exc!r}") from exc
     if not answers:
         raise Problem("the vendor lists no matching versions")
-    return max(ready, key=lambda a: version_key(a["version"]), default=None)
+    best = max(ready, key=lambda a: version_key(a["version"]), default=None)
+    for fmt in settings.formats:
+        if best and "unclear" in best.get(fmt, {}):
+            raise Problem(f"{best['version']}: {best[fmt]['unclear']}")
+    return best
 
 
 def key_file(package):
