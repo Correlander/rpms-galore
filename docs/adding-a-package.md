@@ -21,6 +21,7 @@ match = "*amd64.deb"
 ```
 
 `match` is only needed when a release has several `.rpm` or `.deb` files.
+[`rustdesk.toml`](../examples/rustdesk.toml) is a working example.
 
 ## The vendor publishes a JSON file
 
@@ -38,6 +39,20 @@ file_sha512 = "Sha512CheckSum"         # or file_sha256
 ```
 
 [`proton-mail.toml`](../packages/proton-mail.toml) is a working example.
+
+## There is only a "latest version" link
+
+```toml
+[source]
+type = "link"
+rpm = "https://example.com/download?format=rpm"
+deb = "https://example.com/download?format=deb"
+allow_no_checksum = true
+```
+
+The version is read from the address the link leads to. These vendors rarely publish a checksum, so you
+have to accept that with `allow_no_checksum`, and then you trust whatever their website sent. That
+setting works with every kind of source. [`discord.toml`](../examples/discord.toml) is a working example.
 
 ## Anything else
 
@@ -60,6 +75,15 @@ run = "myapp.sh"
 The script never sees your signing key. The checksum must come from the vendor. If you work it out
 from the file you just downloaded, it proves nothing.
 
+## The RPM and the deb have different names
+
+Name the file after one of them, and set the other:
+
+```toml
+[deb]
+name = "its-name-in-apt"
+```
+
 ## The vendor signs its RPM
 
 Save the vendor's public key as `packages/NAME.asc` and add its fingerprint, taken from the vendor's
@@ -72,5 +96,6 @@ signed_by = "1C27DF7A717BCBCAC760A84C0DB4B0701E5FB04A"
 
 ## Try it
 
-Open a pull request or push a branch. The **test** workflow downloads and checks the real package
-without publishing. Merging to `main` publishes it.
+Open a pull request or push a branch. The **test** workflow takes the real app all the way to
+installing it on Fedora and Debian, with a throwaway key and without publishing. Merging to `main`
+publishes it.

@@ -9,7 +9,8 @@ import sys
 from pathlib import Path
 
 from . import formats, sources
-from .common import GitHub, Problem, Settings, file_hash, load_packages, output, published, version_key
+from .common import (GitHub, Problem, Settings, file_hash, load_packages, output, published,
+                     real_name, version_key)
 
 NEW = Path("work/new")
 ARCHITECTURES = {"rpm": ("x86_64", "noarch"), "deb": ("amd64", "all")}
@@ -18,8 +19,9 @@ ARCHITECTURES = {"rpm": ("x86_64", "noarch"), "deb": ("amd64", "all")}
 def check(package, fmt, path):
     """The file must be the package it claims to be, so one plug-in cannot replace another package."""
     name = formats.package_name(fmt, path)
-    if name != package["name"]:
-        raise Problem(f"the {fmt} is really called {name!r}; name the package file {name}.toml")
+    if name != real_name(package, fmt):
+        raise Problem(f"the {fmt} is really called {name!r}. If that is right, rename the file to "
+                      f"{name}.toml, or set name = \"{name}\" under [{fmt}]")
     if formats.architecture(fmt, path) not in ARCHITECTURES[fmt]:
         raise Problem(f"the {fmt} is not for 64-bit Intel/AMD computers")
     if fmt == "rpm" and "signed_by" in package.get("rpm", {}):
@@ -43,13 +45,14 @@ def look(package, settings, store, releases):
     record = next((r for r in history if r["version"] == version), {"files": {}})
     tag = f"{name}-{version}"
     item = {"name": name, "version": version, "date": latest.get("date"), "tag": tag, "files": {}}
+    unchecked = package["source"].get("allow_no_checksum") is True
     for fmt in settings.formats:
         if fmt not in latest:
             continue
-        kind, expected = sources.checksum(latest[fmt])
+        kind, expected = sources.checksum(latest[fmt], unchecked)
         have = record["files"].get(fmt)
         if have:
-            if have["vendor"].get(kind, expected) != expected:
+            if kind and have["vendor"].get(kind, expected) != expected:
                 raise Problem(f"ALERT: the vendor changed the {fmt} of {version} after releasing it. "
                               "The copy you already publish is untouched.")
             continue
@@ -57,14 +60,17 @@ def look(package, settings, store, releases):
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"download.{fmt}"
         sources.fetch(latest[fmt]["url"], path)
-        if file_hash(path, kind) != expected:
+        if kind and file_hash(path, kind) != expected:
             raise Problem(f"the downloaded {fmt} does not match the vendor's checksum")
         check(package, fmt, path)
         path = path.rename(folder / formats.file_name(fmt, path))
-        item["files"][fmt] = {"asset": path.name, "vendor": {"url": latest[fmt]["url"], kind: expected},
+        proof = {kind: expected} if kind else {"no_vendor_checksum": True}
+        item["files"][fmt] = {"asset": path.name, "vendor": {"url": latest[fmt]["url"], **proof},
                               "scripts": formats.install_scripts(fmt, path)}
     if item["files"]:
-        return f"new: {version} ({', '.join(item['files'])})", item, True
+        weak = any("no_vendor_checksum" in f["vendor"] for f in item["files"].values())
+        return (f"new: {version} ({', '.join(item['files'])})"
+                + (", NOT CHECKED: the vendor gives no checksum" if weak else "")), item, True
     return f"up to date: {version}", None, releases.get(tag, {}).get("pending", False)
 
 

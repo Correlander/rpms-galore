@@ -83,6 +83,29 @@ class OtherSources(unittest.TestCase):
             sources.newest(self.package(".", {"type": "github", "repo": "a/b", "rep0": "x"}), Settings({}))
 
 
+    def test_link_reads_version_from_final_address(self):
+        ends = {"https://v.example/rpm": "https://cdn.example/linux/x64/1.0.177/App.rpm",
+                "https://v.example/deb": "https://cdn.example/app_1.0.177_amd64.deb"}
+        package = self.package(".", {"type": "link", "rpm": "https://v.example/rpm",
+                                     "deb": "https://v.example/deb"})
+        with mock.patch.object(sources, "follow", side_effect=lambda u: (ends[u], "2026-12-01T00:00:00+00:00")):
+            answer = sources.newest(package, Settings({}), NOW)
+        self.assertEqual((answer["version"], "rpm" in answer, "deb" in answer), ("1.0.177", True, True))
+        with self.assertRaisesRegex(Problem, "allow_no_checksum"):
+            sources.checksum(answer["rpm"])
+        self.assertEqual(sources.checksum(answer["rpm"], True), (None, None))
+        with self.assertRaises(Problem):  # a broken checksum is never waved through
+            sources.checksum({"url": "x", "sha256": "abc"}, True)
+
+    def test_two_files_cannot_claim_one_package(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = '[source]\ntype = "github"\nrepo = "a/b"\n'
+            (Path(tmp) / "one.toml").write_text(source)
+            (Path(tmp) / "two.toml").write_text(source + '[deb]\nname = "one"\n')
+            with self.assertRaisesRegex(SystemExit, "same deb"):
+                load_packages(tmp, Settings({}))
+
+
 class Small(unittest.TestCase):
     def test_no_checksum_or_insecure_address(self):
         with self.assertRaises(Problem):

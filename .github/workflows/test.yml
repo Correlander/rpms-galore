@@ -16,13 +16,13 @@ jobs:
       - run: shellcheck engine/*.sh
       - run: python3 -m unittest discover -s tests -t . -v
 
-  packages:   # downloads and checks the real packages, without publishing
+  packages:   # so does every real app, with a throwaway key; nothing is published
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get -qq update && sudo apt-get -qq -y install rpm > /dev/null
+      - run: sudo apt-get -qq update && sudo apt-get -qq -y install rpm createrepo-c apt-utils > /dev/null
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -m engine.find --strict
+        run: python3 -m tests.trial packages examples

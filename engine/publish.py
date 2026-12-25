@@ -9,7 +9,7 @@ import shutil
 from pathlib import Path
 
 from .common import (RECORD, GitHub, Problem, Settings, file_hash, load_packages, output,
-                     published, version_key)
+                     published, real_name, version_key)
 from .formats import Signer, apt_index, rpm_index
 
 NO_KEY = "The GPG_SIGNING_KEY secret is not set. The README shows how to make it (step 2)."
@@ -34,9 +34,13 @@ def store_new(store, releases, items, pool, signer):
             uploads.append(path)
         note = folder / RECORD
         note.write_text(json.dumps(record, indent=2) + "\n")
-        sources = "\n".join(f"- {f['vendor']['url']}" for f in record["files"].values())
+        sources = "\n".join(
+            f"- {f['vendor']['url']} (" + ("not checked: the vendor gives no checksum"
+                                           if "no_vendor_checksum" in f["vendor"]
+                                           else "matches the vendor's checksum") + ")"
+            for f in record["files"].values())
         store.upload(tag, [*uploads, note], f"{item['name']} {item['version']}",
-                     f"Copied from the vendor and checked against the vendor's checksum:\n{sources}", exists)
+                     f"Copied from the vendor:\n{sources}", exists)
         note.unlink()
         records[tag] = record
     return records
@@ -59,8 +63,8 @@ def fill_pool(store, releases, packages, settings, fresh, pool):
                     store.download(tag, entry["asset"], path.parent)
                 if file_hash(path) != entry["sha256"]:
                     raise Problem(f"{tag}/{entry['asset']} was altered after it was published")
-                if package["name"] not in names[fmt]:
-                    names[fmt].append(package["name"])
+                if real_name(package, fmt) not in names[fmt]:
+                    names[fmt].append(real_name(package, fmt))
     return names
 
 

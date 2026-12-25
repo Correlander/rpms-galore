@@ -15,8 +15,10 @@ import re
 import subprocess
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from fnmatch import fnmatch
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .common import FORMATS, Problem, version_key
 
@@ -25,6 +27,7 @@ SETTINGS = {
     "json": ({"url", "version", "files", "file_url"},
              {"list", "only", "date", "file_sha512", "file_sha256"}),
     "github": ({"repo"}, set()),
+    "link": (set(), set(FORMATS)),
     "script": ({"run"}, set()),
 }
 
@@ -54,6 +57,19 @@ def fetch(url, dest=None, headers=None):
                     out.write(block)
     except OSError as exc:
         raise Problem(f"could not download {url}: {exc}") from exc
+
+
+def follow(url):
+    """Where a download link leads, and when that file was last changed."""
+    if not url.startswith("https://"):
+        raise Problem(f"not an https address: {url}")
+    request = urllib.request.Request(url, headers={"User-Agent": "package-repository"})
+    try:
+        with urllib.request.build_opener(HttpsOnly).open(request, timeout=60) as reply:
+            changed = reply.headers.get("Last-Modified")
+            return reply.geturl(), parsedate_to_datetime(changed).isoformat() if changed else None
+    except OSError as exc:
+        raise Problem(f"could not open {url}: {exc}") from exc
 
 
 def pick(package, files):
@@ -98,6 +114,20 @@ def github_source(package):
                **pick(package, files)}
 
 
+def link_source(package):
+    """A fixed "latest version" link. The version is read from the address it leads to."""
+    answers = {}
+    for fmt in FORMATS:
+        if fmt in package["source"]:
+            url, date = follow(package["source"][fmt])
+            versions = re.findall(r"\d+(?:\.\d+)+", urlsplit(url).path)
+            if not versions:
+                raise Problem(f"no version number in {url}; use a script source instead")
+            answer = answers.setdefault(versions[-1], {"version": versions[-1], "date": date})
+            answer[fmt] = {"url": url}
+    yield from answers.values()
+
+
 def script_source(package):
     """Runs packages/<file> with no secrets. It prints the answer as JSON."""
     path = (package["folder"] / package["source"]["run"]).resolve()
@@ -110,7 +140,7 @@ def script_source(package):
     yield json.loads(done.stdout)
 
 
-SOURCES = {"json": json_source, "github": github_source, "script": script_source}
+SOURCES = {"json": json_source, "github": github_source, "link": link_source, "script": script_source}
 
 
 def old_enough(date, wait_days, now):
@@ -121,13 +151,16 @@ def old_enough(date, wait_days, now):
     return now - when >= timedelta(days=wait_days)
 
 
-def checksum(entry):
-    """(kind, value) of the strongest checksum the vendor gave us."""
+def checksum(entry, may_be_missing=False):
+    """(kind, value) of the strongest checksum the vendor gave us. (None, None) only if allowed."""
     for kind, length in (("sha512", 128), ("sha256", 64)):
         value = str(entry.get(kind) or "").lower()
         if re.fullmatch(rf"[0-9a-f]{{{length}}}", value):
             return kind, value
-    raise Problem(f"the vendor gives no usable checksum for {entry.get('url')}")
+    if may_be_missing and not any(entry.get(kind) for kind in ("sha512", "sha256")):
+        return None, None
+    raise Problem(f"the vendor gives no usable checksum for {entry.get('url')}. If it never does, you can "
+                  "accept that with allow_no_checksum = true under [source]")
 
 
 def newest(package, settings, now=None):
@@ -137,7 +170,7 @@ def newest(package, settings, now=None):
     if kind not in SOURCES:
         raise Problem(f"[source] type must be one of {', '.join(SOURCES)}")
     needed, optional = SETTINGS[kind]
-    given = set(src) - {"type"}
+    given = set(src) - {"type", "allow_no_checksum"}
     if needed - given or given - needed - optional:
         raise Problem(f"[source] is missing {sorted(needed - given)}, "
                       f"does not understand {sorted(given - needed - optional)}")

@@ -41,12 +41,14 @@ If an app offers only one format, only that one is published.
 
 ## Add an app
 
-Add one file to `packages/`. [This guide](docs/adding-a-package.md) has examples to copy.
+Add one file to `packages/`. [This guide](docs/adding-a-package.md) explains how. To publish one of the
+ready-made apps in [`examples/`](examples), copy its file into `packages/`.
 
 ## What you are trusting
 
 - Every file must match the checksum the vendor publishes, and really be the package it claims to
-  be. If the vendor signs its RPM, that signature is checked as well.
+  be. If the vendor signs its RPM, that signature is checked as well. You can choose to allow an app
+  whose vendor gives no checksum; its releases then say it was not checked.
 - If a vendor changes a file after releasing it, you get an error and your copy stays as it was.
 - Your key signs the RPMs and both indexes, so dnf and apt refuse anything altered later.
 - New versions are installed in clean Fedora and Debian containers before they go live.

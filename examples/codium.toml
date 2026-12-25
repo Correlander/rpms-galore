@@ -1,0 +1,10 @@
+# VSCodium code editor
+[source]
+type = "github"
+repo = "VSCodium/vscodium"
+
+[rpm]
+match = "*.x86_64.rpm"
+
+[deb]
+match = "*_amd64.deb"

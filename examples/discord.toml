@@ -1,0 +1,6 @@
+# Discord. It only offers a "latest" link and publishes no checksum.
+[source]
+type = "link"
+rpm = "https://discord.com/api/download?platform=linux&format=rpm"
+deb = "https://discord.com/api/download?platform=linux&format=deb"
+allow_no_checksum = true
