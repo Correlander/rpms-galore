@@ -10,13 +10,16 @@ format=$1 site=$(realpath "$2"); shift 2
 try() {
   case $format in
     rpm)
-      docker run --rm --network host -v "$site:/site:ro" fedora:latest bash -euc '
+      # Vendors assume a desktop, so add what every desktop has. SYSTEMD_OFFLINE lets install scripts
+      # call systemctl although no services run here.
+      docker run --rm --network host -e SYSTEMD_OFFLINE=1 -v "$site:/site:ro" fedora:latest bash -euc '
+        dnf -y -q install systemd desktop-file-utils > /dev/null
         sed -e "s|^baseurl=.*|baseurl=file:///site/rpm/x86_64/|" \
             -e "s|^gpgkey=.*|gpgkey=file:///site/keys/repo.asc|" /site/*.repo > /etc/yum.repos.d/try.repo
         dnf -y install "$1"
         rpm -q "$1"' _ "$1" ;;
     deb)
-      docker run --rm --network host -e DEBIAN_FRONTEND=noninteractive -v "$site:/site:ro" debian:stable bash -euc '
+      docker run --rm --network host -e SYSTEMD_OFFLINE=1 -e DEBIAN_FRONTEND=noninteractive -v "$site:/site:ro" debian:stable bash -euc '
         apt-get -qq update && apt-get -qq -y install ca-certificates > /dev/null
         sed "s|^Suites:.*|Suites: apt-next/|" /site/*.sources > /etc/apt/sources.list.d/try.sources
         apt-get -o APT::Update::Error-Mode=any update
