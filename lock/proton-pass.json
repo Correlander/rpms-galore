@@ -1,0 +1,27 @@
+[
+  {
+    "accepted_at": "2026-12-25T03:53:36+00:00",
+    "header": {
+      "arch": "x86_64",
+      "epoch": "0",
+      "name": "proton-pass",
+      "release": "1",
+      "version": "1.46.0"
+    },
+    "inspection": {
+      "conflicts": [],
+      "obsoletes": [],
+      "provides": [
+        "proton-pass",
+        "proton-pass(x86-64)"
+      ],
+      "scripts": "",
+      "sensitive": [],
+      "special": []
+    },
+    "release_date": "2026-12-16T15:47:15Z",
+    "sha512": "d18acd49bd087589d098f421d04e5bd1dc5c642ad93870373382935bd741f6d566c07b375d6f332cd70a1beb8056de52214cf4fa14a95fab758150e3d614dd76",
+    "url": "https://proton.me/download/pass/linux/proton-pass-1.46.0-1.x86_64.rpm",
+    "version": "1.46.0"
+  }
+]
