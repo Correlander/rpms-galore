@@ -4,7 +4,7 @@ on:
     - cron: "17 5 * * *"
   push:
     branches: [main]
-    paths: ["packages/**", "engine/**", ".github/workflows/update.yml"]
+    paths: ["packages/**", "engine/**", "docs/**", ".github/workflows/update.yml"]
   workflow_dispatch:
     inputs:
       skip_wait:
@@ -17,6 +17,7 @@ concurrency:
   group: update
 env:
   GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
   PACKAGES: ${{ vars.PACKAGES }}
   PUBLISH_RPM: ${{ vars.PUBLISH_RPM }}
   PUBLISH_APT: ${{ vars.PUBLISH_APT }}
@@ -24,12 +25,14 @@ env:
   KEEP_VERSIONS: ${{ vars.KEEP_VERSIONS }}
 
 jobs:
-  find:   # looks for new versions; never sees your key
+  find:   # 1. looks for new versions and checks them; never sees your key
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     outputs:
       publish: ${{ steps.find.outputs.publish }}
+      unfinished: ${{ steps.find.outputs.unfinished }}
       errors: ${{ steps.find.outputs.errors }}
+      files: ${{ steps.files.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,17 +42,38 @@ jobs:
         env:
           SKIP_WAIT: ${{ inputs.skip_wait }}
         run: python3 -m engine.find
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: new
           path: work/new
           compression-level: 0
           retention-days: 1
 
-  sign:   # has your key; never runs anything from a package
+  try:   # 2. installs the new files for real and leaves out those that fail; never sees your key
     needs: find
     # A schedule publishes only when something is new. A push or a manual run always rebuilds.
     if: needs.find.outputs.publish == 'true' || github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      publish: ${{ steps.try.outputs.publish }}
+      failed: ${{ steps.try.outputs.failed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: gh run download "$GITHUB_RUN_ID" --name new --dir work/new
+      - id: try
+        env:
+          UNFINISHED: ${{ needs.find.outputs.unfinished }}
+        run: python3 -m engine.try_new
+
+  sign:   # 3. has your key; never runs anything from a package
+    needs: [find, try]
+    if: needs.try.outputs.publish == 'true' || github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -65,10 +89,15 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get -qq update && sudo apt-get -qq -y install rpm createrepo-c apt-utils > /dev/null
-      - run: gh run download "$GITHUB_RUN_ID" --name new --dir work/new
+      - name: Get the files as step 1 left them
+        env:
+          FILES: ${{ needs.find.outputs.files }}   # by number, so nothing step 2 ran can swap them
+        run: |
+          gh api "repos/$GH_REPO/actions/artifacts/$FILES/zip" > new.zip
+          mkdir -p work/new && unzip -q new.zip -d work/new && rm new.zip
       - name: Find the website address
         run: |
-          url=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq 'select(.build_type == "workflow") | .html_url') || url=
+          url=$(gh api "repos/$GH_REPO/pages" --jq 'select(.build_type == "workflow") | .html_url') || url=
           if [ -z "$url" ]; then
             echo "::error::Turn on Pages: Settings > Pages > Source > GitHub Actions. Then run this again."
             exit 1
@@ -78,6 +107,7 @@ jobs:
         env:
           GPG_SIGNING_KEY: ${{ secrets.GPG_SIGNING_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          LEFT_OUT: ${{ needs.try.outputs.failed }}
         run: python3 -m engine.publish
       - name: Stage the APT index for testing
         if: steps.build.outputs.deb != ''
@@ -89,7 +119,7 @@ jobs:
         with:
           path: work/site
 
-  try:   # installs the packages for real; has no secrets
+  check:   # 4. real dnf and apt read the finished repository; if they can't, nothing goes live
     needs: sign
     runs-on: ubuntu-24.04
     permissions:
@@ -102,17 +132,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install in a clean container
-        env:
+      - env:
           NAMES: ${{ matrix.format == 'rpm' && needs.sign.outputs.rpm || needs.sign.outputs.deb }}
         run: |
           gh run download "$GITHUB_RUN_ID" --name github-pages --dir download
           mkdir site && tar -xf download/artifact.tar -C site
           read -ra names <<< "$NAMES"
-          bash engine/try_install.sh "${{ matrix.format }}" site "${names[@]}"
+          bash engine/check_site.sh "${{ matrix.format }}" site "${names[@]}"
 
-  go-live:
-    needs: [sign, try]
+  go-live:   # 5.
+    needs: [sign, check]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -121,8 +150,6 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
-    env:
-      GH_REPO: ${{ github.repository }}
     steps:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
@@ -138,20 +165,22 @@ jobs:
           TAGS: ${{ needs.sign.outputs.tags }}
         run: for tag in $TAGS; do gh release edit "$tag" --prerelease=false; done
 
-  report:   # fails the run, so GitHub emails you, if any package had a problem
-    needs: find
+  report:   # fails the run, so GitHub emails you, if any app had a problem
+    needs: [find, try]
+    if: ${{ !cancelled() && needs.find.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
-    env:
-      GH_REPO: ${{ github.repository }}
     steps:
       - name: Stop GitHub from pausing the schedule after 60 quiet days
         run: gh workflow enable update.yml
       - env:
           ERRORS: ${{ needs.find.outputs.errors }}
+          FAILED: ${{ needs.try.outputs.failed }}
         run: |
-          if [ -n "$ERRORS" ]; then
-            echo "::error::Problem with: $ERRORS. The summary of this run says why. Other packages are unaffected."
+          [ -z "$ERRORS" ] || echo "::error::Problem with: $ERRORS. The summary of this run says why."
+          [ -z "$FAILED" ] || echo "::error::Did not install, so left out: $FAILED. The try job says why."
+          if [ -n "$ERRORS$FAILED" ]; then
+            echo "Other apps are unaffected. The next run tries again."
             exit 1
           fi

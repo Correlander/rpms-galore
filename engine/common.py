@@ -113,11 +113,14 @@ class GitHub:
         return Path(folder) / name
 
     def upload(self, tag, files, title, notes, exists):
-        """New releases start as pre-releases and are promoted once installing them works."""
+        """New releases start as pre-releases and are promoted once the finished repository works."""
         if not exists:
             run("gh", "release", "create", tag, "-R", self.repo, "--prerelease",
                 "--title", title, "--notes", notes)
         run("gh", "release", "upload", tag, "-R", self.repo, "--clobber", *files)
+
+    def markdown(self, text):
+        return run("gh", "api", "markdown", "-f", "mode=markdown", "-f", f"text={text}")
 
 
 def published(store, releases, name):
