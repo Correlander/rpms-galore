@@ -1,26 +1,15 @@
-name = "proton-mail"        # must equal the RPM header name; the first check verifies this
-enabled = true
-arch = "x86_64"
-trust = "vendor-signed"
-vendor_key = "keys/vendor/proton-mail.asc"
-vendor_fingerprint = "1C27DF7A717BCBCAC760A84C0DB4B0701E5FB04A"
-min_version = "1.16.0"      # first release signed by Proton
-blocked_versions = []
-cooldown_days = 3
-auto_publish = true         # the first version still needs your approval
-
+# Proton Mail desktop app
 [source]
 type = "json"
 url = "https://proton.me/download/mail/linux/version.json"
-allowed_hosts = ["proton.me"]
-releases = "Releases"
+list = "Releases"
+only = { CategoryName = "Stable", RolloutProportion = 1 }
 version = "Version"
 date = "ReleaseDate"
-channel = "CategoryName"
-channel_value = "Stable"
-rollout = "RolloutProportion"
-min_rollout = 1.0
 files = "File"
-url_field = "Url"
-sha512_field = "Sha512CheckSum"
-url_suffix = ".rpm"
+file_url = "Url"
+file_sha512 = "Sha512CheckSum"
+
+[rpm]
+# Proton signs this RPM. Its key is in proton-mail.asc, next to this file.
+signed_by = "1C27DF7A717BCBCAC760A84C0DB4B0701E5FB04A"

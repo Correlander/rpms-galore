@@ -1,28 +1,28 @@
 name: test
 on:
   push:
-    branches: [main]
   pull_request:
 permissions:
   contents: read
+
 jobs:
-  unit:
+  engine:   # a made-up app goes all the way from vendor to dnf and apt
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: PYTHONPATH=src python3 -m unittest discover -s tests/unit -t . -v
-      - run: PYTHONPATH=src python3 -m rpmremote validate
-      - run: shellcheck -x setup.sh scripts/*.sh
-      - run: python3 scripts/check_pins.py
-  integration:
+      - run: sudo apt-get -qq update && sudo apt-get -qq -y install rpm createrepo-c apt-utils > /dev/null
+      - run: shellcheck engine/*.sh
+      - run: python3 -m unittest discover -s tests -t . -v
+
+  packages:   # downloads and checks the real packages, without publishing
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build -t rpmremote-test -f docker/test.Dockerfile docker
-      - run: >
-          docker run --rm -e PYTHONPATH=src -e REQUIRE_RPM=1 -v "$PWD:/src:ro" -w /src
-          rpmremote-test python3 -B -m unittest discover -s tests/integration -t . -v
+      - run: sudo apt-get -qq update && sudo apt-get -qq -y install rpm > /dev/null
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m engine.find --strict

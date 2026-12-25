@@ -3,13 +3,6 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 14
-  - package-ecosystem: docker
-    directory: /docker
-    schedule:
-      interval: weekly
-    ignore:   # move to a new Fedora release by hand; accept digest updates
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
