@@ -1,5 +1,5 @@
 name = "proton-mail"        # must equal the RPM header name; the first check verifies this
-enabled = false
+enabled = true
 arch = "x86_64"
 trust = "vendor-signed"
 vendor_key = "keys/vendor/proton-mail.asc"

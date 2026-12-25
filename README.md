@@ -21,7 +21,8 @@ prove the vendor's own servers were not compromised. See [docs/design.md](docs/d
 ## Key fingerprints
 
 <!-- fingerprints:start -->
-_setup.sh writes your fingerprints here._
+- This repository: `557ADA17F8E7021DC322BBBEB08E776D60D5F130`
+- proton-mail (vendor): `1C27DF7A717BCBCAC760A84C0DB4B0701E5FB04A`
 <!-- fingerprints:end -->
 
 ## Set up (repository owner)

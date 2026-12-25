@@ -1,5 +1,5 @@
 name = "proton-pass"        # must equal the RPM header name; the first check verifies this
-enabled = false
+enabled = true
 arch = "x86_64"
 trust = "resign"            # no vendor signature documented, so you vouch for it
 blocked_versions = []
