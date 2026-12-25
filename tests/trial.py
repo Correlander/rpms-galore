@@ -45,6 +45,9 @@ def main(folders):
                     if done.returncode:
                         failed.append(f"{name} ({fmt})")
                         print(f"::group::{name} {fmt}\n{done.stdout[-6000:]}{done.stderr[-3000:]}\n::endgroup::")
+                        why = (done.stderr.strip().splitlines()[-12:] + ["--"]
+                               + done.stdout.strip().splitlines()[-12:])
+                        print(f"::error::{name} ({fmt}) did not install:%0A" + "%0A".join(why))
         signer.close()
     print("\n".join(report))
     if os.environ.get("GITHUB_STEP_SUMMARY"):
