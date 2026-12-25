@@ -1,0 +1,114 @@
+"""Step 1: look for new versions, download them and check them. Has no access to your key.
+
+Leaves the new files in work/new/<name>-<version>/ and a summary in work/new/plan.json.
+"""
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+from . import formats, sources
+from .common import GitHub, Problem, Settings, file_hash, load_packages, output, published, version_key
+
+NEW = Path("work/new")
+ARCHITECTURES = {"rpm": ("x86_64", "noarch"), "deb": ("amd64", "all")}
+
+
+def check(package, fmt, path):
+    """The file must be the package it claims to be, so one plug-in cannot replace another package."""
+    name = formats.package_name(fmt, path)
+    if name != package["name"]:
+        raise Problem(f"the {fmt} is really called {name!r}; name the package file {name}.toml")
+    if formats.architecture(fmt, path) not in ARCHITECTURES[fmt]:
+        raise Problem(f"the {fmt} is not for 64-bit Intel/AMD computers")
+    if fmt == "rpm" and "signed_by" in package.get("rpm", {}):
+        key = sources.key_file(package)
+        if not key.exists():
+            raise Problem(f"signed_by is set, but {key} is missing")
+        if formats.fingerprint(key) != package["rpm"]["signed_by"]:
+            raise Problem(f"{key} is not the key named in signed_by")
+        formats.check_rpm_signature(path, key)
+
+
+def look(package, settings, store, releases):
+    """Returns (what happened, new item or None, needs publishing)."""
+    latest = sources.newest(package, settings)
+    if latest is None:
+        return f"waiting: nothing is {settings.wait_days} days old yet", None, False
+    name, version = package["name"], latest["version"]
+    history = published(store, releases, name)
+    if history and version_key(version) < version_key(history[0]["version"]):
+        return f"{history[0]['version']} is newer than the vendor's {version}; nothing to do", None, False
+    record = next((r for r in history if r["version"] == version), {"files": {}})
+    tag = f"{name}-{version}"
+    item = {"name": name, "version": version, "date": latest.get("date"), "tag": tag, "files": {}}
+    for fmt in settings.formats:
+        if fmt not in latest:
+            continue
+        kind, expected = sources.checksum(latest[fmt])
+        have = record["files"].get(fmt)
+        if have:
+            if have["vendor"].get(kind, expected) != expected:
+                raise Problem(f"ALERT: the vendor changed the {fmt} of {version} after releasing it. "
+                              "The copy you already publish is untouched.")
+            continue
+        folder = NEW / tag
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"download.{fmt}"
+        sources.fetch(latest[fmt]["url"], path)
+        if file_hash(path, kind) != expected:
+            raise Problem(f"the downloaded {fmt} does not match the vendor's checksum")
+        check(package, fmt, path)
+        path = path.rename(folder / formats.file_name(fmt, path))
+        item["files"][fmt] = {"asset": path.name, "vendor": {"url": latest[fmt]["url"], kind: expected},
+                              "scripts": formats.install_scripts(fmt, path)}
+    if item["files"]:
+        return f"new: {version} ({', '.join(item['files'])})", item, True
+    return f"up to date: {version}", None, releases.get(tag, {}).get("pending", False)
+
+
+def run(settings, store, packages):
+    shutil.rmtree(NEW, ignore_errors=True)
+    NEW.mkdir(parents=True)
+    releases = store.releases()
+    items, errors, publish = [], [], False
+    lines = ["| Package | Result |", "| --- | --- |"]
+    for package in packages:
+        try:
+            result, item, wanted = look(package, settings, store, releases)
+            publish = publish or wanted
+            if item:
+                items.append(item)
+        except Problem as exc:
+            result = "PROBLEM: " + " ".join(str(exc).split())
+            errors.append(package["name"])
+        lines.append(f"| {package['name']} | {result.replace('|', '/')} |")
+    for item in items:
+        for fmt, entry in item["files"].items():
+            scripts = entry.pop("scripts") or "(none)"
+            lines += ["", f"<details><summary>{item['tag']} {fmt}: commands it runs as root when "
+                      "installed</summary>", "", "````text", scripts, "````", "</details>"]
+    keep = {i["tag"] for i in items}
+    for folder in NEW.iterdir():
+        if folder.name not in keep:
+            shutil.rmtree(folder)  # half-checked files of a package that had a problem
+    (NEW / "plan.json").write_text(json.dumps(items, indent=2))
+    return "\n".join(lines), errors, publish
+
+
+def main():
+    settings = Settings()
+    summary, errors, publish = run(settings, GitHub(os.environ["GITHUB_REPOSITORY"]),
+                                   load_packages("packages", settings))
+    print(summary)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
+            fh.write(summary + "\n")
+    output(publish=str(publish).lower(), errors=" ".join(errors))
+    if "--strict" in sys.argv and errors:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

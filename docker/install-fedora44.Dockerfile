@@ -1,1 +1,0 @@
-FROM registry.fedoraproject.org/fedora:44@sha256:6bd89eced4fc98766abb5cced89899520fb4bed71e6c393e889b06bfb951bcd1

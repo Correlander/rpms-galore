@@ -1,0 +1,160 @@
+"""Where new versions come from.
+
+Every source answers the same question: what is the newest version, and where are its files?
+
+    {"version": "1.2.3", "date": "2026-12-01",
+     "rpm": {"url": "https://...", "sha512": "..."},
+     "deb": {"url": "https://...", "sha512": "..."}}
+
+A vendor may offer only one format, and may publish sha256 instead of sha512.
+To support a new kind of vendor, add a function here and list it in SOURCES.
+"""
+import json
+import os
+import re
+import subprocess
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from fnmatch import fnmatch
+from pathlib import Path
+
+from .common import FORMATS, Problem, version_key
+
+MAX_FILE = 2 * 1024**3  # GitHub's limit for one release file
+SETTINGS = {
+    "json": ({"url", "version", "files", "file_url"},
+             {"list", "only", "date", "file_sha512", "file_sha256"}),
+    "github": ({"repo"}, set()),
+    "script": ({"run"}, set()),
+}
+
+
+class HttpsOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise Problem(f"redirected to an insecure address: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch(url, dest=None, headers=None):
+    """Download over https. Returns the bytes, or saves them to dest."""
+    if not url.startswith("https://"):
+        raise Problem(f"not an https address: {url}")
+    request = urllib.request.Request(url, headers={"User-Agent": "package-repository", **(headers or {})})
+    try:
+        with urllib.request.build_opener(HttpsOnly).open(request, timeout=60) as reply:
+            if dest is None:
+                return reply.read(20 * 1024**2)
+            size = 0
+            with open(dest, "wb") as out:
+                while block := reply.read(1024**2):
+                    size += len(block)
+                    if size > MAX_FILE:
+                        raise Problem(f"file is over 2 GB: {url}")
+                    out.write(block)
+    except OSError as exc:
+        raise Problem(f"could not download {url}: {exc}") from exc
+
+
+def pick(package, files):
+    """Choose one file per format from [(url, checksums)], by file name."""
+    chosen = {}
+    for fmt in FORMATS:
+        pattern = package.get(fmt, {}).get("match", f"*.{fmt}")
+        hits = [(u, c) for u, c in files if fnmatch(u.split("?")[0].rsplit("/", 1)[-1], pattern)]
+        if len(hits) > 1:
+            raise Problem(f"{len(hits)} files match {pattern}; set match under [{fmt}]")
+        if hits:
+            chosen[fmt] = {"url": hits[0][0], **hits[0][1]}
+    return chosen
+
+
+def json_source(package):
+    src = package["source"]
+    data = json.loads(fetch(src["url"]))
+    versions = data[src["list"]] if "list" in src else data
+    for item in versions if isinstance(versions, list) else [versions]:
+        if any(item.get(k) != v for k, v in src.get("only", {}).items()):
+            continue
+        files = [(f[src["file_url"]], {h: f[src[f"file_{h}"]] for h in ("sha512", "sha256")
+                                       if f"file_{h}" in src}) for f in item[src["files"]]]
+        yield {"version": item[src["version"]], "date": item[src["date"]] if "date" in src else None,
+               **pick(package, files)}
+
+
+def github_source(package):
+    token = os.environ.get("GH_TOKEN")
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    repo = package["source"]["repo"]
+    releases = json.loads(fetch(f"https://api.github.com/repos/{repo}/releases?per_page=20", headers=headers))
+    for rel in releases:
+        if rel["draft"] or rel["prerelease"]:
+            continue
+        files = []
+        for asset in rel["assets"]:
+            kind, _, value = (asset.get("digest") or "").partition(":")
+            files.append((asset["browser_download_url"], {kind: value} if kind == "sha256" else {}))
+        yield {"version": re.sub(r"^\D+", "", rel["tag_name"]), "date": rel["published_at"],
+               **pick(package, files)}
+
+
+def script_source(package):
+    """Runs packages/<file> with no secrets. It prints the answer as JSON."""
+    path = (package["folder"] / package["source"]["run"]).resolve()
+    if package["folder"].resolve() not in path.parents:
+        raise Problem("the script must be inside packages/")
+    done = subprocess.run(["bash", path], capture_output=True, text=True, timeout=300,
+                          env={"PATH": os.environ["PATH"], "HOME": "/tmp"})
+    if done.returncode:
+        raise Problem(f"{path.name} failed: {done.stderr.strip()[-1500:]}")
+    yield json.loads(done.stdout)
+
+
+SOURCES = {"json": json_source, "github": github_source, "script": script_source}
+
+
+def old_enough(date, wait_days, now):
+    if not date:
+        return True
+    when = datetime.fromisoformat(date.replace("Z", "+00:00"))
+    when = when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+    return now - when >= timedelta(days=wait_days)
+
+
+def checksum(entry):
+    """(kind, value) of the strongest checksum the vendor gave us."""
+    for kind, length in (("sha512", 128), ("sha256", 64)):
+        value = str(entry.get(kind) or "").lower()
+        if re.fullmatch(rf"[0-9a-f]{{{length}}}", value):
+            return kind, value
+    raise Problem(f"the vendor gives no usable checksum for {entry.get('url')}")
+
+
+def newest(package, settings, now=None):
+    """The newest version that offers an enabled format and has waited long enough, or None."""
+    src = package["source"]
+    kind = src.get("type")
+    if kind not in SOURCES:
+        raise Problem(f"[source] type must be one of {', '.join(SOURCES)}")
+    needed, optional = SETTINGS[kind]
+    given = set(src) - {"type"}
+    if needed - given or given - needed - optional:
+        raise Problem(f"[source] is missing {sorted(needed - given)}, "
+                      f"does not understand {sorted(given - needed - optional)}")
+    now = now or datetime.now(timezone.utc)
+    try:
+        answers = list(SOURCES[kind](package))
+        ready = [a for a in answers if any(f in a for f in settings.formats)
+                 and old_enough(a.get("date"), settings.wait_days, now)]
+        for answer in ready:
+            if not re.fullmatch(r"[0-9][A-Za-z0-9._+~-]{0,60}", answer["version"]):
+                raise Problem(f"unusual version number: {answer['version']!r}")
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise Problem(f"the vendor's data does not look as expected: {exc!r}") from exc
+    if not answers:
+        raise Problem("the vendor lists no matching versions")
+    return max(ready, key=lambda a: version_key(a["version"]), default=None)
+
+
+def key_file(package):
+    return Path(package["folder"]) / f"{package['name']}.asc"

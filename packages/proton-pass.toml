@@ -1,23 +1,11 @@
-name = "proton-pass"        # must equal the RPM header name; the first check verifies this
-enabled = true
-arch = "x86_64"
-trust = "resign"            # no vendor signature documented, so you vouch for it
-blocked_versions = []
-cooldown_days = 3
-auto_publish = false
-
+# Proton Pass desktop app
 [source]
 type = "json"
 url = "https://proton.me/download/PassDesktop/linux/x64/version.json"
-allowed_hosts = ["proton.me"]
-releases = "Releases"
+list = "Releases"
+only = { CategoryName = "Stable", RolloutPercentage = 1 }
 version = "Version"
 date = "ReleaseDate"
-channel = "CategoryName"
-channel_value = "Stable"
-rollout = "RolloutPercentage"
-min_rollout = 1.0
 files = "File"
-url_field = "Url"
-sha512_field = "Sha512CheckSum"
-url_suffix = ".rpm"
+file_url = "Url"
+file_sha512 = "Sha512CheckSum"

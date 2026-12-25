@@ -1,0 +1,157 @@
+name: update
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  push:
+    branches: [main]
+    paths: ["packages/**", "engine/**", ".github/workflows/update.yml"]
+  workflow_dispatch:
+    inputs:
+      skip_wait:
+        description: Take versions released in the last few days too
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: update
+env:
+  GH_TOKEN: ${{ github.token }}
+  PACKAGES: ${{ vars.PACKAGES }}
+  PUBLISH_RPM: ${{ vars.PUBLISH_RPM }}
+  PUBLISH_APT: ${{ vars.PUBLISH_APT }}
+  WAIT_DAYS: ${{ vars.WAIT_DAYS }}
+  KEEP_VERSIONS: ${{ vars.KEEP_VERSIONS }}
+
+jobs:
+  find:   # looks for new versions; never sees your key
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      publish: ${{ steps.find.outputs.publish }}
+      errors: ${{ steps.find.outputs.errors }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get -qq update && sudo apt-get -qq -y install rpm > /dev/null
+      - id: find
+        env:
+          SKIP_WAIT: ${{ inputs.skip_wait }}
+        run: python3 -m engine.find
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: new
+          path: work/new
+          compression-level: 0
+          retention-days: 1
+
+  sign:   # has your key; never runs anything from a package
+    needs: find
+    # A schedule publishes only when something is new. A push or a manual run always rebuilds.
+    if: needs.find.outputs.publish == 'true' || github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      actions: read
+      pages: read
+    outputs:
+      rpm: ${{ steps.build.outputs.rpm }}
+      deb: ${{ steps.build.outputs.deb }}
+      tags: ${{ steps.build.outputs.tags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get -qq update && sudo apt-get -qq -y install rpm createrepo-c apt-utils > /dev/null
+      - run: gh run download "$GITHUB_RUN_ID" --name new --dir work/new
+      - name: Find the website address
+        run: |
+          url=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq 'select(.build_type == "workflow") | .html_url') || url=
+          if [ -z "$url" ]; then
+            echo "::error::Turn on Pages: Settings > Pages > Source > GitHub Actions. Then run this again."
+            exit 1
+          fi
+          echo "SITE_URL=$url" >> "$GITHUB_ENV"
+      - id: build
+        env:
+          GPG_SIGNING_KEY: ${{ secrets.GPG_SIGNING_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: python3 -m engine.publish
+      - name: Stage the APT index for testing
+        if: steps.build.outputs.deb != ''
+        run: |
+          gh release view apt-next > /dev/null 2>&1 ||
+            gh release create apt-next --prerelease --title "APT index (test)" --notes "Used while testing. Ignore."
+          gh release upload apt-next --clobber work/apt/*
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: work/site
+
+  try:   # installs the packages for real; has no secrets
+    needs: sign
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      matrix:
+        format: [rpm, deb]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install in a clean container
+        env:
+          NAMES: ${{ matrix.format == 'rpm' && needs.sign.outputs.rpm || needs.sign.outputs.deb }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name github-pages --dir download
+          mkdir site && tar -xf download/artifact.tar -C site
+          read -ra names <<< "$NAMES"
+          bash engine/try_install.sh "${{ matrix.format }}" site "${names[@]}"
+
+  go-live:
+    needs: [sign, try]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Switch the APT index to the tested one
+        if: needs.sign.outputs.deb != ''
+        run: |
+          gh release download apt-next --dir apt
+          gh release view apt > /dev/null 2>&1 ||
+            gh release create apt --prerelease --title "APT index" --notes "Read by apt. Do not delete."
+          gh release upload apt --clobber apt/Packages apt/Packages.gz apt/InRelease
+      - name: Mark the new versions as released
+        env:
+          TAGS: ${{ needs.sign.outputs.tags }}
+        run: for tag in $TAGS; do gh release edit "$tag" --prerelease=false; done
+
+  report:   # fails the run, so GitHub emails you, if any package had a problem
+    needs: find
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Stop GitHub from pausing the schedule after 60 quiet days
+        run: gh workflow enable update.yml
+      - env:
+          ERRORS: ${{ needs.find.outputs.errors }}
+        run: |
+          if [ -n "$ERRORS" ]; then
+            echo "::error::Problem with: $ERRORS. The summary of this run says why. Other packages are unaffected."
+            exit 1
+          fi
