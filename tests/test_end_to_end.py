@@ -2,21 +2,18 @@
 
 GitHub Releases is replaced by a local folder served over http.
 """
-import functools
 import json
 import os
 import shutil
 import subprocess
 import tempfile
-import threading
 import unittest
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
 from engine import find, publish, sources
 from engine.common import Problem, Settings, file_hash, load_packages
-from engine.formats import Signer
+from tests.support import FolderStore, serve, test_signer
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ("rpmbuild", "rpmsign", "createrepo_c", "dpkg-deb", "apt-ftparchive", "docker", "gpg")
@@ -39,33 +36,8 @@ echo hello
 """
 
 
-class FolderStore:
-    def __init__(self, folder, url):
-        self.folder, self.url, self.pending = Path(folder), url, set()
-
-    def releases(self):
-        return {d.name: {"pending": d.name in self.pending, "assets": {f.name for f in d.iterdir()}}
-                for d in self.folder.iterdir()}
-
-    def download(self, tag, name, folder):
-        Path(folder).mkdir(parents=True, exist_ok=True)
-        return Path(shutil.copy(self.folder / tag / name, folder))
-
-    def upload(self, tag, files, title, notes, exists):
-        (self.folder / tag).mkdir(exist_ok=True)
-        if not exists:
-            self.pending.add(tag)
-        for f in files:
-            shutil.copy(f, self.folder / tag)
-
-
 def sh(*args, **kwargs):
     subprocess.run([str(a) for a in args], check=True, **kwargs)
-
-
-class Quiet(SimpleHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
 
 
 @unittest.skipUnless(os.environ.get("CI") or all(map(shutil.which, TOOLS)), "needs Linux packaging tools")
@@ -80,21 +52,8 @@ class EndToEnd(unittest.TestCase):
             (self.dir / name).mkdir()
         (self.dir / "packages/demo.toml").write_text('[source]\ntype = "script"\nrun = "demo.sh"\n')
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=self.dir / "releases"))
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.shutdown)
-        self.store = FolderStore(self.dir / "releases", f"http://127.0.0.1:{server.server_port}")
-
-        # The same command the README gives, plus a passphrase variant like older setups have.
-        home = self.dir / "gnupg"
-        home.mkdir(mode=0o700)
-        sh("gpg", "--homedir", home, "--batch", "--pinentry-mode", "loopback", "--passphrase", "pw",
-           "--quick-gen-key", "test", "rsa4096", "sign", "never", capture_output=True)
-        secret = subprocess.run(["gpg", "--homedir", home, "--batch", "--pinentry-mode", "loopback",
-                                 "--passphrase", "pw", "--armor", "--export-secret-keys"],
-                                check=True, capture_output=True, text=True).stdout
-        self.addCleanup(subprocess.run, ["gpgconf", "--homedir", str(home), "--kill", "all"])
-        self.signer = Signer(secret, "pw")
+        self.store = FolderStore(self.dir / "releases", serve(self.dir / "releases"))
+        self.signer = test_signer(self.dir / "gnupg", "pw")  # older setups have a passphrase
         self.addCleanup(self.signer.close)
 
         def fetch(url, dest=None, headers=None):

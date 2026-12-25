@@ -33,6 +33,11 @@ def version_key(version):
             for p in re.findall(r"\d+|[a-z]+", version.lower())]
 
 
+def real_name(package, fmt):
+    """What dnf or apt calls it: the file name in packages/, unless [rpm] or [deb] sets another."""
+    return package.get(fmt, {}).get("name", package["name"])
+
+
 class Settings:
     """Read from the repository's Actions variables. Everything has a default."""
 
@@ -73,10 +78,15 @@ def load_packages(folder, settings):
             raise SystemExit(f"{path}: needs [source]; may also have [rpm] and [deb]. "
                              f"Not understood: {sorted(unknown)}")
         for fmt in FORMATS:
-            extra = set(data.get(fmt, {})) - {"match", *(["signed_by"] if fmt == "rpm" else [])}
+            extra = set(data.get(fmt, {})) - {"match", "name", *(["signed_by"] if fmt == "rpm" else [])}
             if extra:
                 raise SystemExit(f"{path}: [{fmt}] has unknown settings {sorted(extra)}")
         found[path.stem] = dict(data, name=path.stem, folder=path.parent)
+    for fmt in FORMATS:
+        names = [real_name(p, fmt) for p in found.values()]
+        twice = sorted({n for n in names if names.count(n) > 1})
+        if twice:
+            raise SystemExit(f"two files in {folder} claim the same {fmt}: {twice}")
     missing = set(settings.only) - set(found)
     if missing:
         raise SystemExit(f"PACKAGES names {sorted(missing)}, but packages/ has no such file")

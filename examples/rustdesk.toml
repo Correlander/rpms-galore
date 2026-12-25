@@ -1,0 +1,10 @@
+# RustDesk remote desktop
+[source]
+type = "github"
+repo = "rustdesk/rustdesk"
+
+[rpm]
+match = "*.x86_64.rpm"
+
+[deb]
+match = "*-x86_64.deb"

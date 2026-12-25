@@ -1,0 +1,10 @@
+# Heroic Games Launcher
+[source]
+type = "github"
+repo = "Heroic-Games-Launcher/HeroicGamesLauncher"
+
+[rpm]
+match = "*x86_64.rpm"
+
+[deb]
+match = "*amd64.deb"
