@@ -1,0 +1,26 @@
+name = "proton-mail"        # must equal the RPM header name; the first check verifies this
+enabled = false
+arch = "x86_64"
+trust = "vendor-signed"
+vendor_key = "keys/vendor/proton-mail.asc"
+vendor_fingerprint = "1C27DF7A717BCBCAC760A84C0DB4B0701E5FB04A"
+min_version = "1.16.0"      # first release signed by Proton
+blocked_versions = []
+cooldown_days = 3
+auto_publish = true         # the first version still needs your approval
+
+[source]
+type = "json"
+url = "https://proton.me/download/mail/linux/version.json"
+allowed_hosts = ["proton.me"]
+releases = "Releases"
+version = "Version"
+date = "ReleaseDate"
+channel = "CategoryName"
+channel_value = "Stable"
+rollout = "RolloutProportion"
+min_rollout = 1.0
+files = "File"
+url_field = "Url"
+sha512_field = "Sha512CheckSum"
+url_suffix = ".rpm"

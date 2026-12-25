@@ -1,0 +1,7 @@
+/work/
+/download/
+__pycache__/
+*.rpm
+*BACKUP*
+ci-subkey.asc
+gnupg/

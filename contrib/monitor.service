@@ -1,0 +1,13 @@
+[Unit]
+Description=Check that my RPM remote is signed and up to date
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Point this at a clone of your repository.
+WorkingDirectory=%h/rpm-remote
+Environment=PYTHONPATH=src
+ExecStartPre=-/usr/bin/git pull --ff-only
+ExecStart=/usr/bin/python3 -m rpmremote monitor --grace-days 7
+ExecStopPost=/bin/sh -c '[ "$$SERVICE_RESULT" = success ] || notify-send "RPM remote needs attention" "journalctl --user -u monitor"'

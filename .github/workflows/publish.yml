@@ -1,0 +1,106 @@
+name: publish
+on:
+  push:
+    branches: [main]
+    paths: ["lock/**", "packages/**", "keys/**", "config/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  sign:   # holds the key; never installs or runs package contents
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    outputs:
+      built: ${{ steps.build.outputs.built }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t rpmremote-tools -f docker/tools.Dockerfile docker
+      - name: Download existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: mkdir -p work && PYTHONPATH=src python3 -m rpmremote fetch-releases
+      - name: Verify, sign and build the repository
+        id: build
+        env:
+          GPG_SIGNING_KEY: ${{ secrets.GPG_SIGNING_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          touch work/output
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONPATH=src \
+            -e GPG_SIGNING_KEY -e GPG_PASSPHRASE -e GITHUB_RUN_ID \
+            -e GITHUB_OUTPUT=/src/work/output \
+            -v "$PWD:/src" -w /src rpmremote-tools python3 -m rpmremote build
+          cat work/output >> "$GITHUB_OUTPUT"
+      - name: Store new packages as draft releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: PYTHONPATH=src python3 -m rpmremote upload-releases
+      - if: hashFiles('work/new/**/*.rpm') != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "work/new/*/*.rpm"
+      - if: steps.build.outputs.built == 'true'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: work/site
+
+  test:   # installs packages, so it gets no secrets
+    needs: sign
+    if: needs.sign.outputs.built == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name github-pages --dir download
+          mkdir -p work/site && tar -xf download/artifact.tar -C work/site
+      - run: bash scripts/verify_site.sh work/site
+
+  deploy:
+    needs: [sign, test]
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  finalize:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: PYTHONPATH=src python3 -m rpmremote finalize-releases
+      - name: Verify what is actually being served
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name github-pages --dir download
+          mkdir -p work/site && tar -xf download/artifact.tar -C work/site
+          PYTHONPATH=src python3 -m rpmremote verify-live

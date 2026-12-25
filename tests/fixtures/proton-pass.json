@@ -1,0 +1,94 @@
+{
+ "Releases": [
+  {
+   "CategoryName": "Stable",
+   "Version": "1.46.0",
+   "ReleaseDate": "2026-12-16T15:47:15Z",
+   "RolloutPercentage": 1,
+   "File": [
+    {
+     "Url": "https://proton.me/download/pass/linux/proton-pass_1.46.0_amd64.deb",
+     "Sha512CheckSum": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+     "Identifier": ".deb (Ubuntu/Debian)"
+    },
+    {
+     "Url": "https://proton.me/download/pass/linux/proton-pass-1.46.0-1.x86_64.rpm",
+     "Sha512CheckSum": "d18acd49bd087589d098f421d04e5bd1dc5c642ad93870373382935bd741f6d566c07b375d6f332cd70a1beb8056de52214cf4fa14a95fab758150e3d614dd76",
+     "Identifier": ".rpm (Fedora/RHEL)"
+    }
+   ]
+  },
+  {
+   "CategoryName": "Stable",
+   "Version": "1.45.0",
+   "ReleaseDate": "2026-12-01T17:52:20Z",
+   "RolloutPercentage": 1,
+   "File": [
+    {
+     "Url": "https://proton.me/download/pass/linux/proton-pass_1.45.0_amd64.deb",
+     "Sha512CheckSum": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+     "Identifier": ".deb (Ubuntu/Debian)"
+    },
+    {
+     "Url": "https://proton.me/download/pass/linux/proton-pass-1.45.0-1.x86_64.rpm",
+     "Sha512CheckSum": "fc070104521271707b30ac55e2672f28cddb1dd145bb7f40b6871c891605f42e186bc19cbc9e5fddfac5c2dc1ff30f03499f82605b0ebe9afed7ca5b5354a4e1",
+     "Identifier": ".rpm (Fedora/RHEL)"
+    }
+   ]
+  },
+  {
+   "CategoryName": "Stable",
+   "Version": "1.41.1",
+   "ReleaseDate": "2026-09-24T15:48:30Z",
+   "RolloutPercentage": 0.2,
+   "File": [
+    {
+     "Url": "https://proton.me/download/pass/linux/proton-pass_1.41.1_amd64.deb",
+     "Sha512CheckSum": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+     "Identifier": ".deb (Ubuntu/Debian)"
+    },
+    {
+     "Url": "https://proton.me/download/pass/linux/proton-pass-1.41.1-1.x86_64.rpm",
+     "Sha512CheckSum": "8b6c28a6e162f2f6e1be8358101e26b19ea13287946e05751f3df82d4eb81e5e827d93685f69318ed89fd078c2d3bd06e8071fb5bf7e155ceff07caba67931b2",
+     "Identifier": ".rpm (Fedora/RHEL)"
+    }
+   ]
+  },
+  {
+   "CategoryName": "Stable",
+   "Version": "1.34.2",
+   "ReleaseDate": "2026-02-06T10:23:23Z",
+   "RolloutPercentage": 1,
+   "File": [
+    {
+     "Url": "https://proton.me/download/pass/linux/proton-pass_1.34.2_amd64.deb",
+     "Sha512CheckSum": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+     "Identifier": ".deb (Ubuntu/Debian)"
+    },
+    {
+     "Url": "https://proton.me/download/pass/linux/proton-pass-1.34.2-1.x86_64.rpm",
+     "Sha512CheckSum": "ae2bbd4d277951a9a9e36f182a80270cf6f8648e4d7cdef057265d8e64e67bc123ae621b8fd0f2e81044d9a2f52f9d2444f05b523a0f29c4f45af4181410f29d",
+     "Identifier": ".rpm (Fedora/RHEL)"
+    }
+   ]
+  },
+  {
+   "CategoryName": "Beta",
+   "Version": "1.34.2",
+   "ReleaseDate": "2026-01-30T15:17:14Z",
+   "RolloutPercentage": 0.05,
+   "File": [
+    {
+     "Url": "https://proton.me/download/pass/linux/proton-pass_1.34.2_amd64.deb",
+     "Sha512CheckSum": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+     "Identifier": ".deb (Ubuntu/Debian)"
+    },
+    {
+     "Url": "https://proton.me/download/pass/linux/proton-pass-1.34.2-1.x86_64.rpm",
+     "Sha512CheckSum": "50813310ccc82feef68f01a7f8e9e7cb42c1ff85865cb97cab0b2700ad38344dccc66d81c978cbef8aa0025d04bc4fbc2cd2346a39feb8de0e76e14c28c815b9",
+     "Identifier": ".rpm (Fedora/RHEL)"
+    }
+   ]
+  }
+ ]
+}

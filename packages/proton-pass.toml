@@ -1,0 +1,23 @@
+name = "proton-pass"        # must equal the RPM header name; the first check verifies this
+enabled = false
+arch = "x86_64"
+trust = "resign"            # no vendor signature documented, so you vouch for it
+blocked_versions = []
+cooldown_days = 3
+auto_publish = false
+
+[source]
+type = "json"
+url = "https://proton.me/download/PassDesktop/linux/x64/version.json"
+allowed_hosts = ["proton.me"]
+releases = "Releases"
+version = "Version"
+date = "ReleaseDate"
+channel = "CategoryName"
+channel_value = "Stable"
+rollout = "RolloutPercentage"
+min_rollout = 1.0
+files = "File"
+url_field = "Url"
+sha512_field = "Sha512CheckSum"
+url_suffix = ".rpm"
