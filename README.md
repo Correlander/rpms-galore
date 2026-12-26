@@ -4,33 +4,27 @@ Some Linux apps ship an `.rpm` or `.deb` but no repository, so they never update
 your system. This template checks the vendor every day and publishes new versions to a
 repository you own. It runs entirely on GitHub, for free.
 
-Each app is one small file in [`packages/`](packages). Proton Mail and Proton Pass are included.
+## Make your own
 
-## Set up
+1. [Copy the template](https://github.com/Correlander/rpms-galore/generate) and make the copy public.
+2. Make a signing key and save it as the secret `GPG_SIGNING_KEY`.
+3. Turn on GitHub Pages.
+4. Choose your apps and run the **update** workflow.
 
-1. **Copy it.** Click **Use this template** and make the new repository public.
-2. **Add a signing key.** On any Linux computer, run these two commands:
+**[The setup guide](docs/setup.md) explains each step**, with the commands to run and where to click.
 
-   ```
-   gpg --batch --passphrase '' --quick-gen-key "my packages" rsa4096 sign never
-   gpg --armor --export-secret-keys "my packages"
-   ```
-
-   Copy everything the second one prints into a new secret called `GPG_SIGNING_KEY`, under
-   **Settings > Secrets and variables > Actions**. Keep a private backup too.
-3. **Turn on the website.** Under **Settings > Pages**, set **Source** to **GitHub Actions**.
-4. **Start it.** Under **Actions > update**, click **Run workflow**.
-
-When it finishes, your website at `https://YOUR-NAME.github.io/YOUR-REPO` shows the commands that
-add the repository to a computer. The guides below are on it too.
+Your website, `https://YOUR-NAME.github.io/YOUR-REPO`, then shows the commands that add your repository to
+a computer.
 
 ## Add or remove an app
 
-Copy a ready-made file from [`examples/`](examples) into `packages/`, or [write your
-own](docs/adding-a-package.md). To stop publishing an app, delete its file.
+Each app is one small file in [`packages/`](packages). Proton Mail and Proton Pass are there to start with.
+Copy a ready-made file from [`examples/`](examples), or [write your own](docs/adding-a-package.md). To stop
+publishing an app, delete its file.
 
 ## Guides
 
+- [Make your own](docs/setup.md)
 - [Adding an app](docs/adding-a-package.md)
 - [How it works, and what you are trusting](docs/how-it-works.md)
 - [Settings](docs/settings.md)
