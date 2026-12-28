@@ -116,7 +116,8 @@ class GitHub:
         run("gh", "release", "upload", tag, "-R", self.repo, "--clobber", *files)
 
     def markdown(self, text):
-        return run("gh", "api", "markdown", "-f", "mode=markdown", "-f", f"text={text}")
+        page = run("gh", "api", "markdown", "-f", "mode=markdown", "-f", f"text={text}")
+        return page.replace('id="user-content-', 'id="')  # so that links to a section work
 
 
 def published(store, releases, name):

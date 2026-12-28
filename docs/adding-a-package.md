@@ -28,7 +28,7 @@ This is Proton Pass:
 type = "json"
 url = "https://proton.me/download/PassDesktop/linux/x64/version.json"
 list = "Releases"                      # where the versions are
-only = { CategoryName = "Stable" }     # optional: skip other entries
+only = { CategoryName = "Stable", RolloutPercentage = 1 }   # optional: skip other entries
 version = "Version"                    # the names used in each entry
 date = "ReleaseDate"                   # optional, but WAIT_DAYS needs it
 files = "File"
