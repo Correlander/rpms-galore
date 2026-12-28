@@ -27,11 +27,13 @@ publishing it.
 
 ## Upkeep
 
-Usually none. Two things can need you:
+Usually none. Three things can need you:
 
 - **An app's file stops working** because the vendor moved its downloads. Fix or delete that file.
 - **GitHub retires a version of its actions.** A few times a year, Dependabot opens one pull request that
   updates them. Merge it if the tests pass.
+- **GitHub retires Ubuntu 26.04**, probably around 2031. Change `ubuntu-26.04` to a newer version in both files
+  in `.github/workflows/`.
 
 Copies don't receive changes made to the template. If you want them, replace everything except `packages/`
 with the template's current files.
