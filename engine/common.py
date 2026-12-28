@@ -58,7 +58,7 @@ class Settings:
                                         ("deb", switch("PUBLISH_APT"))) if on]
         if not self.formats:
             raise SystemExit("PUBLISH_RPM and PUBLISH_APT are both off, so there is nothing to do")
-       self.wait_days = 0 if env.get("SKIP_WAIT") == "true" else number("WAIT_DAYS", 3, 0)
+        self.wait_days = 0 if env.get("SKIP_WAIT") == "true" else number("WAIT_DAYS", 3, 0)
         self.keep = number("KEEP_VERSIONS", 3, 1)
 
 
