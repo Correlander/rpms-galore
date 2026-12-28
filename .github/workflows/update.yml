@@ -18,7 +18,6 @@ concurrency:
 env:
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
-  PACKAGES: ${{ vars.PACKAGES }}
   PUBLISH_RPM: ${{ vars.PUBLISH_RPM }}
   PUBLISH_APT: ${{ vars.PUBLISH_APT }}
   WAIT_DAYS: ${{ vars.WAIT_DAYS }}
@@ -27,8 +26,12 @@ env:
 jobs:
   find:   # 1. looks for new versions and checks them; never sees your key
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
     outputs:
+      site: ${{ steps.setup.outputs.site }}
       publish: ${{ steps.find.outputs.publish }}
       unfinished: ${{ steps.find.outputs.unfinished }}
       errors: ${{ steps.find.outputs.errors }}
@@ -37,12 +40,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get -qq update && sudo apt-get -qq -y install rpm > /dev/null
+      - id: setup   # a new copy does nothing until its owner turns on Pages
+        run: |
+          site=$(gh api "repos/$GH_REPO/pages" --jq 'select(.build_type == "workflow") | .html_url') || site=
+          echo "site=$site" >> "$GITHUB_OUTPUT"
+          if [ -z "$site" ]; then
+            echo "::warning::Not set up yet. Follow docs/setup.md, then run this again."
+            [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]
+          fi
+      - if: steps.setup.outputs.site != ''
+        run: sudo apt-get -qq update && sudo apt-get -qq -y install rpm > /dev/null
       - id: find
+        if: steps.setup.outputs.site != ''
         env:
           SKIP_WAIT: ${{ inputs.skip_wait }}
         run: python3 -m engine.find
       - id: files
+        if: steps.setup.outputs.site != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: new
@@ -53,8 +67,8 @@ jobs:
   try:   # 2. installs the new files for real and leaves out those that fail; never sees your key
     needs: find
     # A schedule publishes only when something is new. A push or a manual run always rebuilds.
-    if: needs.find.outputs.publish == 'true' || github.event_name != 'schedule'
-    runs-on: ubuntu-24.04
+    if: needs.find.outputs.site != '' && (needs.find.outputs.publish == 'true' || github.event_name != 'schedule')
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
@@ -74,12 +88,11 @@ jobs:
   sign:   # 3. has your key; never runs anything from a package
     needs: [find, try]
     if: needs.try.outputs.publish == 'true' || github.event_name != 'schedule'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     environment: release
     permissions:
       contents: write
       actions: read
-      pages: read
     outputs:
       rpm: ${{ steps.build.outputs.rpm }}
       deb: ${{ steps.build.outputs.deb }}
@@ -95,19 +108,12 @@ jobs:
         run: |
           gh api "repos/$GH_REPO/actions/artifacts/$FILES/zip" > new.zip
           mkdir -p work/new && unzip -q new.zip -d work/new && rm new.zip
-      - name: Find the website address
-        run: |
-          url=$(gh api "repos/$GH_REPO/pages" --jq 'select(.build_type == "workflow") | .html_url') || url=
-          if [ -z "$url" ]; then
-            echo "::error::This copy is not set up yet: under Settings > Pages, set Source to GitHub Actions. See docs/setup.md."
-            exit 1
-          fi
-          echo "SITE_URL=$url" >> "$GITHUB_ENV"
       - id: build
         env:
           GPG_SIGNING_KEY: ${{ secrets.GPG_SIGNING_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           LEFT_OUT: ${{ needs.try.outputs.failed }}
+          SITE_URL: ${{ needs.find.outputs.site }}
         run: python3 -m engine.publish
       - name: Stage the APT index for testing
         if: steps.build.outputs.deb != ''
@@ -121,7 +127,7 @@ jobs:
 
   check:   # 4. real dnf and apt read the finished repository; if they can't, nothing goes live
     needs: sign
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
@@ -142,7 +148,7 @@ jobs:
 
   go-live:   # 5.
     needs: [sign, check]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       pages: write
@@ -168,7 +174,7 @@ jobs:
   report:   # fails the run, so GitHub emails you, if any app had a problem
     needs: [find, try]
     if: ${{ !cancelled() && needs.find.result == 'success' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       actions: write
     steps:

@@ -107,7 +107,7 @@ def run(settings, store, packages):
 def main():
     settings = Settings()
     summary, errors, new, unfinished = run(settings, GitHub(os.environ["GITHUB_REPOSITORY"]),
-                                           load_packages("packages", settings))
+                                           load_packages("packages"))
     print(summary)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:

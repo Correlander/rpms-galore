@@ -1,66 +1,60 @@
 # Make your own
 
-This gives you a repository of your own, with your own key and your own choice of apps. It takes about ten
-minutes. You need a GitHub account, and a Linux computer for step 2.
+You need a GitHub account and a Linux computer.
 
 ## 1. Copy the template
 
-[Create your copy](https://github.com/Correlander/rpms-galore/generate) and make it **public**. Its name
-becomes the name of your dnf and apt repository.
+[Create a copy](https://github.com/Correlander/rpms-galore/generate) and make it **public**. Its name becomes
+your repository's name in dnf and apt.
 
-GitHub may email you that a first run failed. That is expected until you finish step 4.
+## 2. Add your signing key
 
-## 2. Make your signing key
-
-The key proves to dnf and apt that packages come from you. Nobody else's key works for your copy, and yours
-is not in the template. On your Linux computer, run:
+On your Linux computer:
 
 ```
 gpg --batch --passphrase '' --quick-gen-key "my packages" rsa4096 sign never
 gpg --armor --export-secret-keys "my packages"
 ```
 
-The second command prints your **private** key. Copy all of it, including the `BEGIN` and `END` lines.
+In your copy, go to **Settings > Secrets and variables > Actions > New repository secret**. Name it
+`GPG_SIGNING_KEY` and paste everything the second command printed.
 
-In your copy on GitHub, go to **Settings > Secrets and variables > Actions**, choose the **Secrets** tab and
-click **New repository secret**. Name it `GPG_SIGNING_KEY`, paste the key and save.
+Use a secret, not a variable: variables are visible. Keep a backup too, because GitHub won't show the key
+again. If your key has a passphrase, save that as the secret `GPG_PASSPHRASE`.
 
-- **It must be a secret, not a variable.** GitHub hides secrets but shows variables as plain text. Anyone who
-  has this key can sign packages your computers will trust.
-- **Keep a private backup**, for example in a password manager. GitHub never shows a secret again.
-- The **public** half needs no setup. It is published on your website for you.
-- If you use a key that has a passphrase, add that as a second secret called `GPG_PASSPHRASE`.
+## 3. Choose your apps
 
-## 3. Turn on your website
+Every file in `packages/` is an app you publish. Delete the ones you don't want, and copy in others from
+[`examples/`](../examples) or [write your own](adding-a-package.md).
 
-Under **Settings > Pages**, set **Source** to **GitHub Actions**.
+## 4. Turn it on
 
-## 4. Choose your apps and start
+1. **Settings > Pages**: set **Source** to **GitHub Actions**.
+2. **Actions > update**: click **Run workflow**.
 
-Everything in `packages/` gets published. Proton Mail and Proton Pass are there to start with: delete the
-files of any app you don't want, and copy in others from [`examples/`](../examples), or
-[add your own](adding-a-package.md).
+When it finishes, open `https://YOUR-NAME.github.io/YOUR-REPO` for the commands that add your repository to a
+computer.
 
-Then go to **Actions > update** and click **Run workflow**. When it finishes, open
-`https://YOUR-NAME.github.io/YOUR-REPO`. It shows your key's fingerprint and the commands that add your
-repository to a computer.
+## Options
 
-New versions now arrive by themselves every day.
+Add these under **Settings > Secrets and variables > Actions > Variables**, then run **update** again.
 
-## What is yours and what is the template's
+| Variable | Default | |
+| --- | --- | --- |
+| `PUBLISH_RPM` | `true` | Publish for dnf |
+| `PUBLISH_APT` | `true` | Publish for apt |
+| `WAIT_DAYS` | `3` | Days to wait before taking a new version, in case it is withdrawn |
+| `KEEP_VERSIONS` | `3` | Versions of each app you can still install |
 
-| Yours, set in your copy | Where |
-| --- | --- |
-| Signing key | Secret `GPG_SIGNING_KEY` |
-| Which apps you publish | Files in `packages/` |
-| [Options](settings.md), such as rpm only or apt only | Variables, all optional |
+To take an urgent update without waiting, run **update** by hand and tick the box.
 
-Everything else is the same in every copy. A copy does not receive later changes to the template.
+## Lock it down
 
-GitHub does not copy secrets, variables, releases or settings, so [protect your copy](settings.md) too.
+Anyone who can change your repository can install software on your computers.
 
-## If you lose or replace the key
-
-Replace the `GPG_SIGNING_KEY` secret. Packages you already published are still signed with the old key, so
-delete their releases (not the `apt` one) and run the workflow again to sign them with the new one. On each
-computer, run the commands on your website again and accept the new key.
+- Use two-factor sign-in on GitHub.
+- **Settings > Environments > release**: allow only the `main` branch, and keep the key there instead of in the
+  repository secrets. To approve every update yourself, add yourself as a required reviewer.
+- **Settings > Rules > Rulesets**: block force pushes to `main`, and deleting it.
+- **Settings > Actions > General**: allow only actions created by GitHub, pinned to a full-length commit SHA.
+- Leave **release immutability** off. The apt index is a release that changes with every update.

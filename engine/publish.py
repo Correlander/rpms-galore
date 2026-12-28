@@ -147,7 +147,7 @@ def main():
     repo = os.environ["GITHUB_REPOSITORY"]
     signer = Signer(os.environ["GPG_SIGNING_KEY"], os.environ.get("GPG_PASSPHRASE", ""))
     try:
-        names, waiting = build(settings, GitHub(repo), load_packages("packages", settings), signer,
+        names, waiting = build(settings, GitHub(repo), load_packages("packages"), signer,
                                repo.split("/")[1], os.environ["SITE_URL"],
                                os.environ.get("LEFT_OUT", "").split())
     except Problem as exc:
