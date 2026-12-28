@@ -3,6 +3,9 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
+      interval: quarterly
+    groups:   # one pull request instead of one per action
+      actions:
+        patterns: ["*"]
     cooldown:
       default-days: 14

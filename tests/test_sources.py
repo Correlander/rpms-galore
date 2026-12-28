@@ -9,7 +9,9 @@ from engine import sources
 from engine.common import Problem, Settings, load_packages, version_key
 
 NOW = datetime(2026, 12, 24, tzinfo=timezone.utc)
-ROOT = Path(__file__).resolve().parents[1]
+PROTON = {"type": "json", "url": "https://v.example/version.json", "list": "Releases",
+          "only": {"CategoryName": "Stable", "RolloutPercentage": 1}, "version": "Version",
+          "date": "ReleaseDate", "files": "File", "file_url": "Url", "file_sha512": "Sha512CheckSum"}
 
 
 def proton(version, date, channel="Stable", rollout=1, formats=("deb", "rpm"), **changes):
@@ -20,7 +22,7 @@ def proton(version, date, channel="Stable", rollout=1, formats=("deb", "rpm"), *
 
 def ask(releases, **env):
     settings = Settings(env)
-    package = next(p for p in load_packages(ROOT / "packages", Settings({})) if p["name"] == "proton-pass")
+    package = {"name": "demo", "folder": Path("."), "source": PROTON}
     with mock.patch.object(sources, "fetch", return_value=json.dumps({"Releases": releases}).encode()):
         return sources.newest(package, settings, NOW)
 
@@ -107,7 +109,7 @@ class OtherSources(unittest.TestCase):
             (Path(tmp) / "one.toml").write_text(source)
             (Path(tmp) / "two.toml").write_text(source + '[deb]\nname = "one"\n')
             with self.assertRaisesRegex(SystemExit, "same deb"):
-                load_packages(tmp, Settings({}))
+                load_packages(tmp)
 
 
 class Small(unittest.TestCase):
@@ -127,9 +129,3 @@ class Small(unittest.TestCase):
                     {"PUBLISH_RPM": "false", "PUBLISH_APT": "false"}):
             with self.assertRaises(SystemExit):
                 Settings(bad)
-
-    def test_packages_variable(self):
-        names = [p["name"] for p in load_packages(ROOT / "packages", Settings({"PACKAGES": "proton-mail"}))]
-        self.assertEqual(names, ["proton-mail"])
-        with self.assertRaises(SystemExit):
-            load_packages(ROOT / "packages", Settings({"PACKAGES": "nope"}))

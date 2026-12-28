@@ -58,13 +58,12 @@ class Settings:
                                         ("deb", switch("PUBLISH_APT"))) if on]
         if not self.formats:
             raise SystemExit("PUBLISH_RPM and PUBLISH_APT are both off, so there is nothing to do")
-        self.only = (env.get("PACKAGES") or "").replace(",", " ").split()
         self.wait_days = 0 if env.get("SKIP_WAIT") == "true" else number("WAIT_DAYS", 3, 0)
         self.keep = number("KEEP_VERSIONS", 3, 1)
 
 
-def load_packages(folder, settings):
-    """Every packages/*.toml, or only those named in the PACKAGES variable."""
+def load_packages(folder):
+    """Every .toml file in a folder."""
     found = {}
     for path in sorted(Path(folder).glob("*.toml")):
         if not re.fullmatch(r"[a-z0-9][a-z0-9.+-]*", path.stem):
@@ -87,10 +86,7 @@ def load_packages(folder, settings):
         twice = sorted({n for n in names if names.count(n) > 1})
         if twice:
             raise SystemExit(f"two files in {folder} claim the same {fmt}: {twice}")
-    missing = set(settings.only) - set(found)
-    if missing:
-        raise SystemExit(f"PACKAGES names {sorted(missing)}, but packages/ has no such file")
-    return [p for name, p in found.items() if not settings.only or name in settings.only]
+    return list(found.values())
 
 
 class GitHub:
@@ -120,7 +116,8 @@ class GitHub:
         run("gh", "release", "upload", tag, "-R", self.repo, "--clobber", *files)
 
     def markdown(self, text):
-        return run("gh", "api", "markdown", "-f", "mode=markdown", "-f", f"text={text}")
+        page = run("gh", "api", "markdown", "-f", "mode=markdown", "-f", f"text={text}")
+        return page.replace('id="user-content-', 'id="')  # so that links to a section work
 
 
 def published(store, releases, name):

@@ -1,12 +1,9 @@
 # Adding an app
 
-Add `packages/NAME.toml`, where `NAME` is the package's real name (what you would type after
-`dnf install`). If you guess wrong, the error tells you the right one.
+Create `packages/NAME.toml`, where `NAME` is what you would type after `dnf install`. The file says where to
+find the newest version. Pick the case that fits.
 
-The file answers one question: **what is the newest version, and where are its files?** Checking,
-signing, indexing and testing are the same for every app. Pick the kind of source that fits.
-
-## The app is released on GitHub
+## It is released on GitHub
 
 ```toml
 [source]
@@ -20,27 +17,26 @@ match = "*x86_64.rpm"
 match = "*amd64.deb"
 ```
 
-`match` is only needed when a release has several `.rpm` or `.deb` files.
-[`rustdesk.toml`](../examples/rustdesk.toml) is a working example.
+Leave out `match` if each release has only one `.rpm` and one `.deb`.
 
-## The vendor publishes a JSON file
+## The vendor has a JSON file
+
+This is Proton Pass:
 
 ```toml
 [source]
 type = "json"
-url = "https://example.com/version.json"
-list = "Releases"                      # where the list of versions is
-only = { Channel = "Stable" }          # optional: use only entries with these values
-version = "Version"                    # the rest are the names used inside each entry
+url = "https://proton.me/download/PassDesktop/linux/x64/version.json"
+list = "Releases"                      # where the versions are
+only = { CategoryName = "Stable", RolloutPercentage = 1 }   # optional: skip other entries
+version = "Version"                    # the names used in each entry
 date = "ReleaseDate"                   # optional, but WAIT_DAYS needs it
-files = "File"                         # the list of files
+files = "File"
 file_url = "Url"
 file_sha512 = "Sha512CheckSum"         # or file_sha256
 ```
 
-[`proton-mail.toml`](../packages/proton-mail.toml) is a working example.
-
-## There is only a "latest version" link
+## There is only a download link
 
 ```toml
 [source]
@@ -50,13 +46,10 @@ deb = "https://example.com/download?format=deb"
 allow_no_checksum = true
 ```
 
-The version is read from the address the link leads to. These vendors rarely publish a checksum, so you
-have to accept that with `allow_no_checksum`, and then you trust whatever their website sent. That
-setting works with every kind of source. [`discord.toml`](../examples/discord.toml) is a working example.
+This works if the link leads to an address with the version number in it. `allow_no_checksum` works with every
+type. It means nobody checks that the download is what the vendor made.
 
-## Anything else
-
-Write a small script that prints the answer:
+## None of these
 
 ```toml
 [source]
@@ -64,7 +57,7 @@ type = "script"
 run = "myapp.sh"
 ```
 
-`packages/myapp.sh` must print this. Leave out `rpm` or `deb` if there is none:
+Write `packages/myapp.sh` so that it prints this. Leave out `rpm` or `deb` if there is none:
 
 ```json
 {"version": "1.2.3", "date": "2026-12-01",
@@ -72,30 +65,25 @@ run = "myapp.sh"
  "deb": {"url": "https://example.com/myapp.deb", "sha256": "..."}}
 ```
 
-The script never sees your signing key. The checksum must come from the vendor. If you work it out
-from the file you just downloaded, it proves nothing.
+Take the checksum from the vendor. One you calculate from the download proves nothing.
 
-## The RPM and the deb have different names
+## Extras
 
-Name the file after one of them, and set the other:
+If apt uses a different name:
 
 ```toml
 [deb]
-name = "its-name-in-apt"
+name = "name-in-apt"
 ```
 
-## The vendor signs its RPM
-
-Save the vendor's public key as `packages/NAME.asc` and add its fingerprint, taken from the vendor's
-documentation:
+If the vendor signs its RPM, save its public key as `packages/NAME.asc` and add the key's fingerprint:
 
 ```toml
 [rpm]
 signed_by = "1C27DF7A717BCBCAC760A84C0DB4B0701E5FB04A"
 ```
 
-## Try it
+## Test and publish
 
-Open a pull request or push a branch. The **test** workflow takes the real app all the way to
-installing it on Fedora and Debian, with a throwaway key and without publishing. Merging to `main`
-publishes it.
+Open a pull request with your file. The **test** check installs the app on Fedora and Debian without
+publishing anything. Merge it to publish.

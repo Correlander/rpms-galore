@@ -93,13 +93,13 @@ class EndToEnd(unittest.TestCase):
     def find(self, **env):
         """Returns (summary, apps with a problem, something is new, something is unfinished)."""
         settings = Settings(env)
-        return find.run(settings, self.store, load_packages(self.dir / "packages", settings))
+        return find.run(settings, self.store, load_packages(self.dir / "packages"))
 
     def update(self, left_out=(), **env):
         summary, errors, *wanted = self.find(**env)
         self.assertEqual((errors, any(wanted)), ([], True), summary)
         settings = Settings(env)
-        names, tags = publish.build(settings, self.store, load_packages(self.dir / "packages", settings),
+        names, tags = publish.build(settings, self.store, load_packages(self.dir / "packages"),
                                     self.signer, "my-packages", "https://me.github.io/my-packages/", left_out)
         if names.get("deb"):
             shutil.copytree("work/apt", self.dir / "releases/apt-next", dirs_exist_ok=True)
@@ -127,8 +127,13 @@ class EndToEnd(unittest.TestCase):
         self.store.pending.clear()
         self.assertEqual(self.find()[2:], (False, False))
 
-        # An update, read by real package managers with signature checks on.
+        # An update that the vendor signed, read by real package managers with signature checks on.
         self.vendor_releases("1.10")
+        vendor = test_signer(self.dir / "vendor-key")
+        self.addCleanup(vendor.close)
+        rpm_1_10, deb_1_10 = self.dir / "vendor/demo-1.10.rpm", self.dir / "vendor/demo-1.10.deb"
+        vendor.sign_rpm(rpm_1_10)
+        self.answer("1.10", rpm_1_10, deb_1_10)
         self.update()
         for fmt in ("rpm", "deb"):
             code, log = self.check(fmt, "demo")
@@ -153,7 +158,7 @@ class EndToEnd(unittest.TestCase):
         # So is a stored package that somebody altered.
         rpm.write_bytes(rpm.read_bytes() + b"x")
         with self.assertRaisesRegex(Problem, "altered"):
-            publish.fill_pool(self.store, self.store.releases(), load_packages("packages", Settings({})),
+            publish.fill_pool(self.store, self.store.releases(), load_packages("packages"),
                               Settings({}), {}, Path("work/pool2"))
 
     def test_only_what_does_not_install_is_left_out(self):
