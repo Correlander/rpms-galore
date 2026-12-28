@@ -86,7 +86,8 @@ class Signer:
         self.tmp.cleanup()
 
     def sign_rpm(self, path):
-        run("rpmsign", "--define", f"_gpg_name {self.fingerprint}", "--addsign", path, env=self.env)
+        """Replaces the vendor's signature, if there is one."""
+        run("rpmsign", "--define", f"_gpg_name {self.fingerprint}", "--resign", path, env=self.env)
         check_rpm_signature(path, self.public)
 
     def sign_file(self, how, source, dest):

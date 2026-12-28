@@ -127,8 +127,13 @@ class EndToEnd(unittest.TestCase):
         self.store.pending.clear()
         self.assertEqual(self.find()[2:], (False, False))
 
-        # An update, read by real package managers with signature checks on.
+        # An update that the vendor signed, read by real package managers with signature checks on.
         self.vendor_releases("1.10")
+        vendor = test_signer(self.dir / "vendor-key")
+        self.addCleanup(vendor.close)
+        rpm_1_10, deb_1_10 = self.dir / "vendor/demo-1.10.rpm", self.dir / "vendor/demo-1.10.deb"
+        vendor.sign_rpm(rpm_1_10)
+        self.answer("1.10", rpm_1_10, deb_1_10)
         self.update()
         for fmt in ("rpm", "deb"):
             code, log = self.check(fmt, "demo")

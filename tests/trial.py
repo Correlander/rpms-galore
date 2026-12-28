@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 from engine import find, publish
-from engine.common import Settings, load_packages
+from engine.common import Problem, Settings, load_packages
 from engine.try_new import try_new
 from tests.support import FolderStore, serve, test_signer
 
@@ -50,4 +50,7 @@ def main(folders):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:] or ["packages"])
+    try:
+        main(sys.argv[1:] or ["packages"])
+    except Problem as exc:
+        sys.exit(f"::error::{' '.join(str(exc).split())}")

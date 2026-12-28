@@ -26,7 +26,7 @@ env:
 jobs:
   find:   # 1. looks for new versions and checks them; never sees your key
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       pages: read
@@ -68,7 +68,7 @@ jobs:
     needs: find
     # A schedule publishes only when something is new. A push or a manual run always rebuilds.
     if: needs.find.outputs.site != '' && (needs.find.outputs.publish == 'true' || github.event_name != 'schedule')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       actions: read
@@ -88,7 +88,7 @@ jobs:
   sign:   # 3. has your key; never runs anything from a package
     needs: [find, try]
     if: needs.try.outputs.publish == 'true' || github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     environment: release
     permissions:
       contents: write
@@ -127,7 +127,7 @@ jobs:
 
   check:   # 4. real dnf and apt read the finished repository; if they can't, nothing goes live
     needs: sign
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       actions: read
@@ -148,7 +148,7 @@ jobs:
 
   go-live:   # 5.
     needs: [sign, check]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       pages: write
@@ -174,7 +174,7 @@ jobs:
   report:   # fails the run, so GitHub emails you, if any app had a problem
     needs: [find, try]
     if: ${{ !cancelled() && needs.find.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       actions: write
     steps:
