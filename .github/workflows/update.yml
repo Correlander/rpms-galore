@@ -99,7 +99,7 @@ jobs:
         run: |
           url=$(gh api "repos/$GH_REPO/pages" --jq 'select(.build_type == "workflow") | .html_url') || url=
           if [ -z "$url" ]; then
-            echo "::error::Turn on Pages: Settings > Pages > Source > GitHub Actions. Then run this again."
+            echo "::error::This copy is not set up yet: under Settings > Pages, set Source to GitHub Actions. See docs/setup.md."
             exit 1
           fi
           echo "SITE_URL=$url" >> "$GITHUB_ENV"

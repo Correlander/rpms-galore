@@ -15,7 +15,7 @@ from .common import (RECORD, GitHub, Problem, Settings, file_hash, load_packages
 from .formats import Signer, apt_index, rpm_index
 
 ROOT = Path(__file__).resolve().parents[1]
-NO_KEY = "The GPG_SIGNING_KEY secret is not set. The README shows how to make it (step 2)."
+NO_KEY = "::error::This copy is not set up yet: the GPG_SIGNING_KEY secret is missing. See docs/setup.md."
 
 
 def store_new(store, releases, items, pool, signer):
@@ -100,7 +100,7 @@ def website(site, repo_id, store, install):
     """The install page, plus a page for every guide in docs/."""
     github = store.url.removesuffix("/releases/download")
     pages = {"index.html": ("Install", install)}
-    for guide in sorted((ROOT / "docs").glob("*.md")):
+    for guide in sorted((ROOT / "docs").glob("*.md"), key=lambda g: (g.stem != "setup", g.stem)):
         text = guide.read_text()
         title = text.splitlines()[0].removeprefix("# ")
         text = text.replace("](../", f"]({github}/blob/main/")           # links to files in the repository
