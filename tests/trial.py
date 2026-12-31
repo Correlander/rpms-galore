@@ -3,6 +3,7 @@
 usage: python3 -m tests.trial packages examples
 Uses a throwaway key, and a local folder instead of GitHub Releases.
 """
+import json
 import os
 import shutil
 import subprocess
@@ -18,12 +19,20 @@ from tests.support import FolderStore, serve, test_signer
 
 def main(folders):
     settings = Settings({"SKIP_WAIT": "true"})
-    packages = [p for folder in folders for p in load_packages(folder)]
+    # A template copy can have the same app under packages/ and examples/.
+    by_name = {}
+    for folder in folders:
+        for package in load_packages(folder):
+            by_name.setdefault(package["name"], package)
+    packages = list(by_name.values())
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         releases = Path(tmp) / "releases"
         releases.mkdir()
         store = FolderStore(releases, serve(releases))
         summary, errors, *_ = find.run(settings, store, packages)
+        planned = {item["name"] for item in json.loads(Path("work/new/plan.json").read_text())}
+        errors.extend(f"{p['name']} had no testable files" for p in packages
+                      if p["name"] not in planned and p["name"] not in errors and not p["source"].get("exclude"))
         print(summary)
         if os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:

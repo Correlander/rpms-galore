@@ -111,7 +111,7 @@ class EndToEnd(unittest.TestCase):
         return done.returncode, done.stdout + done.stderr
 
     def test_new_version_switches_and_checks(self):
-        # RPM only, then APT is switched on: the same release gains the deb.
+        # RPM only, then APT is switched on: a second immutable release adds the deb.
         self.vendor_releases("1.0")
         names, tags = self.update(PUBLISH_APT="false")
         self.assertEqual((names, tags), ({"rpm": ["demo"]}, ["demo-1.0"]))
@@ -140,6 +140,24 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(code, 0, log)
             self.assertIn("1.10", log)
 
+        # Existing clients can upgrade from the retained version with signature checks enabled.
+        docker = ["docker", "run", "--rm", "--network", "host", "-v", f"{self.dir}/work/site:/site:ro"]
+        sh(*docker, "fedora:latest", "bash", "-euc", """
+            sed -e "s|^baseurl=.*|baseurl=file:///site/rpm/x86_64/|" \
+                -e "s|^gpgkey=.*|gpgkey=file:///site/keys/repo.asc|" /site/*.repo >/etc/yum.repos.d/demo.repo
+            dnf -y --repo=my-packages install demo-1.0-1
+            dnf -y --repo=my-packages upgrade demo
+            test "$(rpm -q --qf '%{VERSION}' demo)" = 1.10
+        """)
+        sh(*docker, "debian:stable", "bash", "-euc", """
+            sed "s|^Suites:.*|Suites: apt-next/|" /site/*.sources >/etc/apt/sources.list.d/demo.sources
+            repo() { apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/demo.sources -o Dir::Etc::sourceparts=- "$@"; }
+            repo update
+            repo -y install demo=1.0
+            repo -y --only-upgrade install demo
+            dpkg -s demo | grep -Fx "Version: 1.10"
+        """)
+
         # Every guide became a page, and links between them still work.
         for guide in (ROOT / "docs").glob("*.md"):
             page = Path(f"work/site/{guide.stem}.html").read_text()
@@ -159,7 +177,33 @@ class EndToEnd(unittest.TestCase):
         rpm.write_bytes(rpm.read_bytes() + b"x")
         with self.assertRaisesRegex(Problem, "altered"):
             publish.fill_pool(self.store, self.store.releases(), load_packages("packages"),
-                              Settings({}), {}, Path("work/pool2"))
+                              Settings({}), {}, Path("work/pool2"), self.signer)
+
+    def test_empty_indexes_and_record_signatures(self):
+        self.vendor_releases("1.0")
+        names, _ = self.update(PUBLISH_RPM="false")
+        self.assertEqual(names, {"deb": ["demo"]})
+        self.assertFalse(Path("work/site/my-packages.repo").exists())
+        self.assertEqual(self.check("rpm")[0], 0)
+        code, log = self.check("deb", "demo")
+        self.assertEqual(code, 0, log)
+        self.store.pending.clear()
+        self.update()
+        self.store.pending.clear()
+        note = self.dir / "releases/demo-1.0/release.json"
+        note.write_text(note.read_text() + " ")
+        self.find()
+        with self.assertRaisesRegex(Problem, "gpgv"):
+            publish.build(Settings({}), self.store, load_packages("packages"), self.signer,
+                          "my-packages", "https://example.org")
+
+        Path("packages/demo.toml").unlink()
+        self.find()
+        names, _ = publish.build(Settings({}), self.store, [], self.signer, "my-packages", "https://example.org")
+        self.assertEqual(names, {"rpm": [], "deb": []})
+        self.assertEqual(Path("work/apt/Packages").read_bytes(), b"")
+        self.assertTrue(Path("work/apt/InRelease").is_file())
+        self.assertTrue(Path("work/site/rpm/x86_64/repodata/repomd.xml.asc").is_file())
 
     def test_only_what_does_not_install_is_left_out(self):
         for app in ("demo", "other"):

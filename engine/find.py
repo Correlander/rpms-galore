@@ -37,12 +37,13 @@ def look(package, settings, store, releases):
     """Returns (what happened, new item or None, needs publishing)."""
     latest = sources.newest(package, settings)
     if latest is None:
-        return f"waiting: nothing is {settings.wait_days} days old yet", None, False
+        return "no eligible version after exclusions and waiting period", None, False
     name, version = package["name"], latest["version"]
-    history = published(store, releases, name)
+    history = published(store, releases, package)
     if history and version_key(version) < version_key(history[0]["version"]):
         return f"{history[0]['version']} is newer than the vendor's {version}; nothing to do", None, False
-    record = next((r for r in history if r["version"] == version), {"files": {}})
+    same = [r for r in history if r["version"] == version]
+    existing = {fmt: entry for r in same for fmt, entry in r["files"].items()}
     tag = f"{name}-{version}"
     item = {"name": name, "version": version, "date": latest.get("date"), "tag": tag, "files": {}}
     unchecked = package["source"].get("allow_no_checksum") is True
@@ -50,7 +51,7 @@ def look(package, settings, store, releases):
         if fmt not in latest:
             continue
         kind, expected = sources.checksum(latest[fmt], unchecked)
-        have = record["files"].get(fmt)
+        have = existing.get(fmt)
         if have:
             if kind and have["vendor"].get(kind, expected) != expected:
                 raise Problem(f"ALERT: the vendor changed the {fmt} of {version} after releasing it. "
@@ -68,10 +69,20 @@ def look(package, settings, store, releases):
         item["files"][fmt] = {"asset": path.name, "vendor": {"url": latest[fmt]["url"], **proof},
                               "scripts": formats.install_scripts(fmt, path)}
     if item["files"]:
+        if tag in releases:
+            # A missing format may pass tomorrow. Never edit a published release.
+            tag += "--" + "-".join(item["files"])
+            if tag in releases:
+                raise Problem(f"release already exists: {tag}")
+            (NEW / item["tag"]).rename(NEW / tag)
+            item["tag"] = tag
+        item["source"] = sources.source_code(package, version)
         weak = any("no_vendor_checksum" in f["vendor"] for f in item["files"].values())
+        undated = settings.wait_days and not latest.get("date")
         return (f"new: {version} ({', '.join(item['files'])})"
+                + (", no release date so no waiting period" if undated else "")
                 + (", NOT CHECKED: the vendor gives no checksum" if weak else "")), item, True
-    return f"up to date: {version}", None, releases.get(tag, {}).get("pending", False)
+    return f"up to date: {version}", None, any(releases[r["tag"]]["pending"] for r in same)
 
 
 def run(settings, store, packages):
@@ -112,6 +123,7 @@ def main():
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
             fh.write(summary + "\n")
+    unfinished = unfinished or os.environ.get("RETRY_DEPLOY") == "true"
     output(publish=str(new or unfinished).lower(), unfinished=str(unfinished).lower(),
            errors=" ".join(errors))
     if "--strict" in sys.argv and errors:

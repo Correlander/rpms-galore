@@ -3,6 +3,7 @@ on:
   push:
     branches-ignore: [main]   # what reaches main was tested before, and update.yml tests as it goes
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 
@@ -26,6 +27,10 @@ jobs:
           fetch-depth: 0
       - id: changed   # only the folder you changed, or both if the code changed
         run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "folders=packages" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           files=$(git diff --name-only origin/main...HEAD)
           if grep -qE '^(engine|tests|\.github)/' <<< "$files"; then folders="packages examples"
           else folders=$(grep -oE '^(packages|examples)/' <<< "$files" | sort -u | tr '/\n' '  ') || true; fi

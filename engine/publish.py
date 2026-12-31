@@ -18,15 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 NO_KEY = "::error::This copy is not set up yet: the GPG_SIGNING_KEY secret is missing. See docs/setup.md."
 
 
-def store_new(store, releases, items, pool, signer):
+def store_new(store, items, pool, signer):
     """Sign and upload new files. Returns their records by tag."""
     records = {}
     for item in items:
         tag, folder = item["tag"], pool / item["tag"]
-        record = {"name": item["name"], "version": item["version"], "date": item["date"], "files": {}}
-        exists = tag in releases
-        if exists and RECORD in releases[tag]["assets"]:
-            record = json.loads(store.download(tag, RECORD, Path("work/records") / tag).read_text())
+        record = dict(item, files={})
         folder.mkdir(parents=True)
         uploads = []
         for fmt, entry in item["files"].items():
@@ -42,18 +39,25 @@ def store_new(store, releases, items, pool, signer):
                                            if "no_vendor_checksum" in f["vendor"]
                                            else "matches the vendor's checksum") + ")"
             for f in record["files"].values())
-        store.upload(tag, [*uploads, note], f"{item['name']} {item['version']}",
-                     f"Copied from the vendor:\n{sources}", exists)
+        signature = folder / (RECORD + ".asc")
+        signer.sign_file("--detach-sign", note, signature)
+        notes = f"Copied from the vendor:\n{sources}"
+        if item.get("source"):
+            url = item["source"]
+            notes += f"\n\n[Corresponding source]({url}) · [GPL-3.0]({url.replace('/tree/', '/blob/')}/LICENSE)"
+        store.upload(tag, [*uploads, note, signature], f"{item['name']} {item['version']}", notes)
+        signature.unlink()
         note.unlink()
         records[tag] = record
     return records
 
 
-def fill_pool(store, releases, packages, settings, fresh, pool):
+def fill_pool(store, releases, packages, settings, fresh, pool, signer):
     """Put the newest versions of every package in pool/. Returns package names per format."""
     names = {fmt: [] for fmt in settings.formats}
+    expected = {fmt: [] for fmt in settings.formats}
     for package in packages:
-        records = {f"{r['name']}-{r['version']}": r for r in published(store, releases, package["name"])}
+        records = {r["tag"]: r for r in published(store, releases, package, signer)}
         records.update({t: r for t, r in fresh.items() if r["name"] == package["name"]})
         newest = sorted(records.items(), key=lambda kv: version_key(kv[1]["version"]), reverse=True)
         for fmt in settings.formats:
@@ -67,7 +71,8 @@ def fill_pool(store, releases, packages, settings, fresh, pool):
                     raise Problem(f"{tag}/{entry['asset']} was altered after it was published")
             if have:
                 names[fmt].append(real_name(package, fmt))
-    return names
+                expected[fmt].append(have[0][1]["sha256"])
+    return names, expected
 
 
 def install_page(site, repo_id, site_url, download_url, names, signer):
@@ -76,6 +81,7 @@ def install_page(site, repo_id, site_url, download_url, names, signer):
     key = signer.public.read_text()
     (site / "keys/repo.asc").write_text(key)
     page = (f"<h1>{repo_id}</h1><p>Unofficial. Not affiliated with the vendors of these apps.</p>"
+            "<p>Before installing, compare this fingerprint with the signing key on your own computer.</p>"
             f"<p>Key fingerprint: <code>{signer.fingerprint}</code></p>")
     if names.get("rpm"):
         (site / f"{repo_id}.repo").write_text(
@@ -93,6 +99,8 @@ def install_page(site, repo_id, site_url, download_url, names, signer):
         page += ("<h2>Debian, Ubuntu and other apt systems</h2><pre>"
                  f"sudo curl -fsSLo /etc/apt/sources.list.d/{repo_id}.sources {site_url}/{repo_id}.sources\n"
                  f"sudo apt update\nsudo apt install {html.escape(' '.join(names['deb']))}</pre>")
+    if not any(names.values()):
+        return page + "<p>No apps are currently published.</p>"
     return page + "<p>After this, the apps update with the rest of your system.</p>"
 
 
@@ -125,13 +133,14 @@ def build(settings, store, packages, signer, repo_id, site_url, left_out=()):
     items = json.loads(Path("work/new/plan.json").read_text())
     for item in items:
         item["files"] = {f: e for f, e in item["files"].items() if f"{item['tag']}:{f}" not in left_out}
-    fresh = store_new(store, releases, [i for i in items if i["files"]], pool, signer)
-    names = fill_pool(store, releases, packages, settings, fresh, pool)
-    if not any(names.values()):
-        raise Problem("there are no packages to publish yet")
-    if names.get("rpm"):
+    fresh = store_new(store, [i for i in items if i["files"]], pool, signer)
+    names, expected = fill_pool(store, releases, packages, settings, fresh, pool, signer)
+    for fmt, hashes in expected.items():
+        (site / f"{fmt}.sha256").write_text("".join(h + "\n" for h in sorted(hashes)))
+    # Keep installed clients working when the last app or a whole format is removed.
+    if "rpm" in names or any(any(a.endswith(".rpm") for a in r["assets"]) for r in releases.values()):
         rpm_index(pool, site / "rpm/x86_64", store.url, signer)
-    if names.get("deb"):
+    if "deb" in names or "apt" in releases:
         apt_index(pool, apt, repo_id, signer)
     website(site, repo_id, store,
             install_page(site, repo_id, site_url.rstrip("/"), store.url, names, signer))
@@ -145,7 +154,7 @@ def main():
         raise SystemExit(NO_KEY)
     settings = Settings()
     repo = os.environ["GITHUB_REPOSITORY"]
-    signer = Signer(os.environ["GPG_SIGNING_KEY"], os.environ.get("GPG_PASSPHRASE", ""))
+    signer = Signer(os.environ.pop("GPG_SIGNING_KEY"), os.environ.pop("GPG_PASSPHRASE", ""))
     try:
         names, waiting = build(settings, GitHub(repo), load_packages("packages"), signer,
                                repo.split("/")[1], os.environ["SITE_URL"],
@@ -154,7 +163,8 @@ def main():
         raise SystemExit(f"PROBLEM: {exc}") from exc
     finally:
         signer.close()
-    output(rpm=" ".join(names.get("rpm", [])), deb=" ".join(names.get("deb", [])),
+    output(apt=str(Path("work/apt/InRelease").exists()).lower(),
+           rpm=" ".join(names.get("rpm", [])), deb=" ".join(names.get("deb", [])),
            tags=" ".join(waiting))
 
 

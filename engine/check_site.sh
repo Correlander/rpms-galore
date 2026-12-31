@@ -14,16 +14,20 @@ case $format in
       sed -e "s|^baseurl=.*|baseurl=file:///site/rpm/x86_64/|" \
           -e "s|^gpgkey=.*|gpgkey=file:///site/keys/repo.asc|" /site/*.repo > /etc/yum.repos.d/try.repo
       mkdir /got && cd /got
-      dnf -y download "$@"
+      id=$(basename /site/*.repo .repo)
+      dnf -y --repo="$id" download "$@"
       rpmkeys --import /site/keys/repo.asc
-      for rpm in *.rpm; do rpmkeys -K "$rpm" | tee /dev/stderr | grep -q "signatures OK"; done' _ "$@" ;;
+      for rpm in *.rpm; do rpmkeys -K "$rpm" | tee /dev/stderr | grep -q "signatures OK"; done
+      [[ $(sha256sum *.rpm | cut -d" " -f1 | sort) == "$(< /site/rpm.sha256)" ]]' _ "$@" ;;
   deb)
     "${box[@]}" debian:stable bash -euc '
       apt-get -qq update && apt-get -qq -y install ca-certificates > /dev/null
       sed "s|^Suites:.*|Suites: apt-next/|" /site/*.sources > /etc/apt/sources.list.d/try.sources
-      apt-get -o APT::Update::Error-Mode=any update
+      apt_repo() { apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/try.sources -o Dir::Etc::sourceparts=- "$@"; }
+      apt_repo -o APT::Update::Error-Mode=any update
       mkdir /got && cd /got
-      apt-get download "$@"
-      ls' _ "$@" ;;
+      apt_repo download "$@"
+      ls
+      [[ $(sha256sum *.deb | cut -d" " -f1 | sort) == "$(< /site/deb.sha256)" ]]' _ "$@" ;;
   *) echo "unknown format $format" >&2; exit 1 ;;
 esac

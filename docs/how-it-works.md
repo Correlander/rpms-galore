@@ -1,47 +1,51 @@
 # How it works
 
-The **update** workflow runs daily, and whenever you change an app:
+The **update** workflow runs daily and after changes to your apps, engine or guides.
 
-1. **Find:** download new versions and check them against the vendor's checksum.
-2. **Try:** install each one in a clean Fedora or Debian container.
-3. **Sign:** sign them with your key and store them under **Releases**.
-4. **Check:** have real dnf and apt read the new repository and download every app.
-5. **Go live.**
+1. **Find** checks downloads against vendor checksums, package names, architectures and any configured vendor signature.
+2. **Try** installs new files in clean Fedora or Debian containers without the signing key.
+3. **Sign** signs RPMs, records and indexes. All files are attached before publishing a release.
+   A format that passes later gets a separate release. Existing files stay in place.
+4. **Check** uses dnf and apt with only your repository enabled for downloads. It checks the files
+   selected against the expected SHA-256 hashes.
+5. **Go live** updates APT, deploys Pages, checks public metadata and promotes the package releases.
 
 ## When a run fails
 
-GitHub emails you, and the run says why.
+Open **Actions > update** for details. Apps that fail discovery or installation keep their last
+published version when available. Other apps can still update. The next scheduled run retries.
 
-- **One app failed:** it is left out, and the version you already publish stays. Other apps still update.
-  It is tried again the next day.
-- **Anything else failed:** nothing changes for your computers.
+APT and Pages switch separately. Clients may briefly need to retry an update. If the APT upload or
+Pages deployment fails, the workflow tries to restore the previous APT files. A hard cancellation
+can interrupt recovery. Run **update** to rebuild both indexes immediately or wait for the daily retry.
+A failed public check after deployment can leave the new version live.
 
-## What it can't protect you from
+## What to trust
 
-- If a vendor is hacked, you get what the vendor published.
-- Some vendors give no checksum. Those apps only work if you allow it, and are marked as not checked.
-- Updates go live without asking you, unless you [turn on approval](setup.md#lock-it-down).
-
-If a vendor swaps a file after releasing it, or someone alters one of yours, the run fails instead of
-publishing it.
-
-## Upkeep
-
-Usually none. Three things can need you:
-
-- **An app's file stops working** because the vendor moved its downloads. Fix or delete that file.
-- **GitHub retires a version of its actions.** A few times a year, Dependabot opens one pull request that
-  updates them. Merge it if the tests pass.
-- **GitHub retires Ubuntu 26.04**, probably around 2031. Change `ubuntu-26.04` to a newer version in both files
-  in `.github/workflows/`.
-
-Copies don't receive changes made to the template. If you want them, replace everything except `packages/`
-with the template's current files.
+- Choose vendors carefully. Checksums from a compromised vendor can match compromised files.
+- Files without vendor checksums need an explicit opt-in. Missing dates skip the waiting period.
+- By default updates go live automatically. [Approval is optional](setup.md#lock-it-down).
+- Package records are signed. A rebuild checks those signatures and the stored package hashes.
+  The two original unsigned Proton records are pinned by digest in their app files.
+- If the vendor changes the recorded checksum for the same version, investigate before replacing it.
 
 ## Common jobs
 
-- **Stop publishing an app:** delete its file from `packages/`.
-- **Withdraw a version:** delete its release, then run **update**. If the vendor still offers that version, it
-  comes back, so delete the app's file instead.
-- **Replace your key:** change the secret, delete the releases of your apps (not `apt`), and run **update**.
-  Then run the commands on your website again on each computer.
+- **Withdraw an app immediately.** Remove its TOML file through a pull request. Merge when checks
+  pass and verify the update run. Even the last removal publishes signed empty indexes. This stops
+  installs from the refreshed indexes. It leaves existing installations and release downloads intact.
+- **Withdraw one version.** Add its exact version to `exclude` under `[source]`, for example
+  `exclude = ["1.2.3"]`. Existing clients do not automatically downgrade.
+- **Change signing keys.** For an independent new key, start a fresh copy, verify its fingerprint
+  and replace the old repository configuration on each computer. Old records require the old key.
+
+## Upkeep
+
+Dependabot groups action updates quarterly. Review the changes and tests before merging.
+When GitHub retires Ubuntu 26.04, update both workflows. If a vendor moves its files,
+update that app's definition.
+
+Template copies are independent. Review engine, workflow and guide changes before bringing them
+over. Keep your own packages. For an older unsigned release, verify its file hashes against your
+previously authenticated index before pinning the SHA-256 of `release.json` under `[legacy]`
+using the exact release tag as the key. Never pin a record on the strength of that record alone.

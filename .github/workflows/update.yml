@@ -30,6 +30,7 @@ jobs:
     permissions:
       contents: read
       pages: read
+      actions: read
     outputs:
       site: ${{ steps.setup.outputs.site }}
       publish: ${{ steps.find.outputs.publish }}
@@ -50,6 +51,11 @@ jobs:
           fi
       - if: steps.setup.outputs.site != ''
         run: sudo apt-get -qq update && sudo apt-get -qq -y install rpm > /dev/null
+      - name: Retry an interrupted deployment even if no new version is available
+        if: github.event_name == 'schedule' && steps.setup.outputs.site != ''
+        run: |
+          last=$(gh run list --workflow update.yml --branch main --status completed --limit 1 --json conclusion --jq '.[0].conclusion')
+          if [ "$last" != success ]; then echo "RETRY_DEPLOY=true" >> "$GITHUB_ENV"; fi
       - id: find
         if: steps.setup.outputs.site != ''
         env:
@@ -116,11 +122,12 @@ jobs:
           SITE_URL: ${{ needs.find.outputs.site }}
         run: python3 -m engine.publish
       - name: Stage the APT index for testing
-        if: steps.build.outputs.deb != ''
+        if: steps.build.outputs.apt == 'true'
         run: |
           gh release view apt-next > /dev/null 2>&1 ||
             gh release create apt-next --prerelease --title "APT index (test)" --notes "Used while testing. Ignore."
           gh release upload apt-next --clobber work/apt/*
+          cp -r work/apt work/site/apt
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: work/site
@@ -139,7 +146,7 @@ jobs:
         with:
           persist-credentials: false
       - env:
-          NAMES: ${{ matrix.format == 'rpm' && needs.sign.outputs.rpm || needs.sign.outputs.deb }}
+          NAMES: ${{ needs.sign.outputs[matrix.format] }}
         run: |
           gh run download "$GITHUB_RUN_ID" --name github-pages --dir download
           mkdir site && tar -xf download/artifact.tar -C site
@@ -147,25 +154,36 @@ jobs:
           bash engine/check_site.sh "${{ matrix.format }}" site "${names[@]}"
 
   go-live:   # 5.
-    needs: [sign, check]
+    needs: [find, sign, check]
+    env:
+      APT_URL: https://github.com/${{ github.repository }}/releases/download/apt
     runs-on: ubuntu-26.04
     permissions:
       contents: write
+      actions: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish the APT files from the tested artifact
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name github-pages --dir download
+          mkdir site && tar -xf download/artifact.tar -C site
+          python3 -m engine.promote publish "$APT_URL"
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-      - name: Switch the APT index to the tested one
-        if: needs.sign.outputs.deb != ''
-        run: |
-          gh release download apt-next --dir apt
-          gh release view apt > /dev/null 2>&1 ||
-            gh release create apt --prerelease --title "APT index" --notes "Read by apt. Do not delete."
-          gh release upload apt --clobber apt/Packages apt/Packages.gz apt/InRelease
+      - name: Restore APT if publication failed
+        if: failure() && steps.deploy.outcome != 'success'
+        run: python3 -m engine.promote restore "$APT_URL"
+      - name: Verify public Pages metadata
+        env:
+          SITE: ${{ needs.find.outputs.site }}
+        run: python3 -m engine.promote pages "$SITE"
       - name: Mark the new versions as released
         env:
           TAGS: ${{ needs.sign.outputs.tags }}

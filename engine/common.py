@@ -72,9 +72,9 @@ def load_packages(folder):
             data = tomllib.loads(path.read_text())
         except tomllib.TOMLDecodeError as exc:
             raise SystemExit(f"{path}: {exc}") from exc
-        unknown = set(data) - {"source", *FORMATS}
+        unknown = set(data) - {"source", "legacy", *FORMATS}
         if unknown or "source" not in data:
-            raise SystemExit(f"{path}: needs [source]; may also have [rpm] and [deb]. "
+            raise SystemExit(f"{path}: needs [source]. "
                              f"Not understood: {sorted(unknown)}")
         for fmt in FORMATS:
             extra = set(data.get(fmt, {})) - {"match", "name", *(["signed_by"] if fmt == "rpm" else [])}
@@ -108,26 +108,39 @@ class GitHub:
         run("gh", "release", "download", tag, "-R", self.repo, "-p", name, "-D", folder, "--clobber")
         return Path(folder) / name
 
-    def upload(self, tag, files, title, notes, exists):
-        """New releases start as pre-releases and are promoted once the finished repository works."""
-        if not exists:
-            run("gh", "release", "create", tag, "-R", self.repo, "--prerelease",
-                "--title", title, "--notes", notes)
-        run("gh", "release", "upload", tag, "-R", self.repo, "--clobber", *files)
+    def upload(self, tag, files, title, notes):
+        # gh creates a draft, attaches every file, then publishes it.
+        run("gh", "release", "create", tag, "-R", self.repo, "--prerelease",
+            "--title", title, "--notes", notes, *files)
 
     def markdown(self, text):
         page = run("gh", "api", "markdown", "-f", "mode=markdown", "-f", f"text={text}")
         return page.replace('id="user-content-', 'id="')  # so that links to a section work
 
 
-def published(store, releases, name):
-    """Records of the versions of one package that are already stored, newest first."""
+def published(store, releases, package, signer=None):
+    """Only the signer can authorize a record for inclusion in a new index."""
+    name = package["name"]
     out = []
     for tag, info in releases.items():
-        if tag.startswith(name + "-") and RECORD in info["assets"]:
-            record = json.loads(store.download(tag, RECORD, Path("work/records") / tag).read_text())
-            if record["name"] == name:
-                out.append(record)
+        if not tag.startswith(name + "-") or RECORD not in info["assets"]:
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9._+~-]+", tag):
+            raise Problem(f"unexpected release tag: {tag!r}")
+        folder = Path("work/records") / tag
+        path = store.download(tag, RECORD, folder)
+        record = json.loads(path.read_text())
+        if record["name"] != name:
+            continue
+        if signer:
+            if RECORD + ".asc" in info["assets"]:
+                signer.verify(path, store.download(tag, RECORD + ".asc", folder))
+            elif package.get("legacy", {}).get(tag) != file_hash(path):
+                raise Problem(f"{tag}: missing trusted signature or legacy digest")
+        if record.get("tag", f"{name}-{record['version']}") != tag:
+            raise Problem(f"{tag}: wrong release record")
+        if record["version"] not in package["source"].get("exclude", []):
+            out.append(dict(record, tag=tag))
     return sorted(out, key=lambda r: version_key(r["version"]), reverse=True)
 
 

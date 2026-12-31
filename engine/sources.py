@@ -25,7 +25,7 @@ from .common import FORMATS, Problem, version_key
 MAX_FILE = 2 * 1024**3  # GitHub's limit for one release file
 SETTINGS = {
     "json": ({"url", "version", "files", "file_url"},
-             {"list", "only", "date", "file_sha512", "file_sha256"}),
+             {"list", "only", "date", "file_sha512", "file_sha256", "source_tag", "source_manifest"}),
     "github": ({"repo"}, set()),
     "link": (set(), set(FORMATS)),
     "script": ({"run"}, set()),
@@ -98,11 +98,15 @@ def json_source(package):
                **pick(package, files)}
 
 
-def github_source(package):
+def github_data(path):
     token = os.environ.get("GH_TOKEN")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return json.loads(fetch(f"https://api.github.com/repos/{path}", headers=headers))
+
+
+def github_source(package):
     repo = package["source"]["repo"]
-    releases = json.loads(fetch(f"https://api.github.com/repos/{repo}/releases?per_page=20", headers=headers))
+    releases = github_data(f"{repo}/releases?per_page=20")
     for rel in releases:
         if rel["draft"] or rel["prerelease"]:
             continue
@@ -170,22 +174,28 @@ def newest(package, settings, now=None):
     if kind not in SOURCES:
         raise Problem(f"[source] type must be one of {', '.join(SOURCES)}")
     needed, optional = SETTINGS[kind]
-    given = set(src) - {"type", "allow_no_checksum"}
+    excluded = src.get("exclude", [])
+    if not isinstance(excluded, list) or not all(isinstance(v, str) for v in excluded):
+        raise Problem("exclude must be a list of version strings")
+    given = set(src) - {"type", "allow_no_checksum", "exclude"}
     if needed - given or given - needed - optional:
         raise Problem(f"[source] is missing {sorted(needed - given)}, "
                       f"does not understand {sorted(given - needed - optional)}")
     now = now or datetime.now(timezone.utc)
     try:
         answers = list(SOURCES[kind](package))
-        ready = [a for a in answers if any(f in a for f in settings.formats)
-                 and old_enough(a.get("date"), settings.wait_days, now)]
+        matching = [a for a in answers if any(f in a for f in settings.formats)]
+        if not matching:
+            raise Problem("no matching versions or files. Check match and the vendor feed")
+        eligible = [a for a in matching if a["version"] not in excluded]
+        if not eligible:
+            return None
+        ready = [a for a in eligible if old_enough(a.get("date"), settings.wait_days, now)]
         for answer in ready:
             if not re.fullmatch(r"[0-9][A-Za-z0-9._+~-]{0,60}", answer["version"]):
                 raise Problem(f"unusual version number: {answer['version']!r}")
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Problem(f"the vendor's data does not look as expected: {exc!r}") from exc
-    if not answers:
-        raise Problem("the vendor lists no matching versions")
     best = max(ready, key=lambda a: version_key(a["version"]), default=None)
     for fmt in settings.formats:
         if best and "unclear" in best.get(fmt, {}):
@@ -195,3 +205,26 @@ def newest(package, settings, now=None):
 
 def key_file(package):
     return Path(package["folder"]) / f"{package['name']}.asc"
+
+
+def source_code(package, version):
+    """Resolve a versioned GitHub source tag and check its desktop package metadata."""
+    src = package["source"]
+    if "source_tag" not in src and "source_manifest" not in src:
+        return ""
+    if not src.get("source_tag") or not src.get("source_manifest"):
+        raise Problem("set both source_tag and source_manifest")
+    try:
+        owner, repo, tag = src["source_tag"].replace("{version}", version).split("/", 2)
+        base = f"{owner}/{repo}"
+        ref = github_data(f"{base}/commits/{tag}")
+        sha = ref["sha"]
+        url = f"https://raw.githubusercontent.com/{base}/{sha}/"
+        manifest = json.loads(fetch(url + src["source_manifest"]))
+        if manifest["version"] != version or manifest["license"] != "GPL-3.0":
+            raise Problem("source version or license changed. Check redistribution terms")
+        if b"GNU GENERAL PUBLIC LICENSE" not in fetch(url + "LICENSE"):
+            raise Problem("source license not found")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise Problem(f"cannot confirm corresponding source for {version}") from exc
+    return f"https://github.com/{base}/tree/{sha}"

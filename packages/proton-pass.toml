@@ -9,3 +9,10 @@ date = "ReleaseDate"
 files = "File"
 file_url = "Url"
 file_sha512 = "Sha512CheckSum"
+# Keep the release linked to matching source even if the vendor moves a tag.
+source_tag = "ProtonMail/WebClients/proton-pass@{version}"
+source_manifest = "applications/pass-desktop/package.json"
+
+# Checked against the signed indexes before signed records were introduced.
+[legacy]
+"proton-pass-1.46.0" = "c56c9c9febfd449b5a895d87137d420b0789643af33738970958dcbca193b4fa"

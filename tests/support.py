@@ -23,10 +23,9 @@ class FolderStore:
         Path(folder).mkdir(parents=True, exist_ok=True)
         return Path(shutil.copy(self.folder / tag / name, folder))
 
-    def upload(self, tag, files, title, notes, exists):
-        (self.folder / tag).mkdir(exist_ok=True)
-        if not exists:
-            self.pending.add(tag)
+    def upload(self, tag, files, title, notes):
+        (self.folder / tag).mkdir()
+        self.pending.add(tag)
         for f in files:
             shutil.copy(f, self.folder / tag)
 
