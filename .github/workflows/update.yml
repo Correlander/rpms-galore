@@ -139,7 +139,7 @@ jobs:
         with:
           persist-credentials: false
       - env:
-          NAMES: ${{ matrix.format == 'rpm' && needs.sign.outputs.rpm || needs.sign.outputs.deb }}
+          NAMES: ${{ needs.sign.outputs[matrix.format] }}
         run: |
           gh run download "$GITHUB_RUN_ID" --name github-pages --dir download
           mkdir site && tar -xf download/artifact.tar -C site

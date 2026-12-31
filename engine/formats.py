@@ -85,6 +85,13 @@ class Signer:
         run("gpgconf", "--homedir", self.tmp.name, "--kill", "all")
         self.tmp.cleanup()
 
+    def verify(self, path, signature):
+        # Use only the key exported from this repository's signing secret.
+        key = self.public.with_suffix(".gpg")
+        if not key.exists():
+            run(*self.gpg, "--output", key, "--dearmor", self.public)
+        run("gpgv", "--keyring", key, signature, path)
+
     def sign_rpm(self, path):
         """Replaces the vendor's signature, if there is one."""
         run("rpmsign", "--define", f"_gpg_name {self.fingerprint}", "--resign", path, env=self.env)

@@ -25,7 +25,7 @@ from .common import FORMATS, Problem, version_key
 MAX_FILE = 2 * 1024**3  # GitHub's limit for one release file
 SETTINGS = {
     "json": ({"url", "version", "files", "file_url"},
-             {"list", "only", "date", "file_sha512", "file_sha256"}),
+             {"list", "only", "date", "file_sha512", "file_sha256", "source_tag", "source_manifest"}),
     "github": ({"repo"}, set()),
     "link": (set(), set(FORMATS)),
     "script": ({"run"}, set()),
@@ -184,8 +184,8 @@ def newest(package, settings, now=None):
                 raise Problem(f"unusual version number: {answer['version']!r}")
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Problem(f"the vendor's data does not look as expected: {exc!r}") from exc
-    if not answers:
-        raise Problem("the vendor lists no matching versions")
+    if not any(f in a for a in answers for f in settings.formats):
+        raise Problem("no matching versions or files for the enabled formats. Check match and the vendor feed")
     best = max(ready, key=lambda a: version_key(a["version"]), default=None)
     for fmt in settings.formats:
         if best and "unclear" in best.get(fmt, {}):
@@ -195,3 +195,25 @@ def newest(package, settings, now=None):
 
 def key_file(package):
     return Path(package["folder"]) / f"{package['name']}.asc"
+
+def source_code(package, version):
+    """Resolve a versioned GitHub source tag and check its desktop package metadata."""
+    src = package["source"]
+    if "source_tag" not in src and "source_manifest" not in src:
+        return ""
+    if not src.get("source_tag") or not src.get("source_manifest"):
+        raise Problem("set both source_tag and source_manifest")
+    try:
+        owner, repo, tag = src["source_tag"].replace("{version}", version).split("/", 2)
+        base = f"{owner}/{repo}"
+        ref = json.loads(fetch(f"https://api.github.com/repos/{base}/commits/{tag}"))
+        sha = ref["sha"]
+        url = f"https://raw.githubusercontent.com/{base}/{sha}/"
+        manifest = json.loads(fetch(url + src["source_manifest"]))
+        if manifest["version"] != version or manifest["license"] != "GPL-3.0":
+            raise Problem("source version or license changed. Check redistribution terms")
+        if b"GNU GENERAL PUBLIC LICENSE" not in fetch(url + "LICENSE"):
+            raise Problem("source license not found")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise Problem(f"cannot confirm corresponding source for {version}") from exc
+    return f"https://github.com/{base}/tree/{sha}"

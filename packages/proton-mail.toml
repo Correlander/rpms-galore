@@ -9,7 +9,14 @@ date = "ReleaseDate"
 files = "File"
 file_url = "Url"
 file_sha512 = "Sha512CheckSum"
+# Keep the release linked to matching source even if the vendor moves a tag.
+source_tag = "ProtonMail/WebClients/proton-inbox-desktop@{version}"
+source_manifest = "applications/inbox-desktop/package.json"
 
 [rpm]
 # Proton signs this RPM. Its key is in proton-mail.asc, next to this file.
 signed_by = "1C27DF7A717BCBCAC760A84C0DB4B0701E5FB04A"
+
+# Checked against the signed indexes before signed records were introduced.
+[legacy]
+"proton-mail-1.17.0" = "304920f3ca8770dafa22cb2f03f02dd18e30d85819b8f9b4ee38fcf3ffc27ffc"

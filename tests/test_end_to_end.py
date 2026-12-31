@@ -111,7 +111,7 @@ class EndToEnd(unittest.TestCase):
         return done.returncode, done.stdout + done.stderr
 
     def test_new_version_switches_and_checks(self):
-        # RPM only, then APT is switched on: the same release gains the deb.
+        # RPM only, then APT is switched on: a second immutable release adds the deb.
         self.vendor_releases("1.0")
         names, tags = self.update(PUBLISH_APT="false")
         self.assertEqual((names, tags), ({"rpm": ["demo"]}, ["demo-1.0"]))
@@ -159,7 +159,7 @@ class EndToEnd(unittest.TestCase):
         rpm.write_bytes(rpm.read_bytes() + b"x")
         with self.assertRaisesRegex(Problem, "altered"):
             publish.fill_pool(self.store, self.store.releases(), load_packages("packages"),
-                              Settings({}), {}, Path("work/pool2"))
+                              Settings({}), {}, Path("work/pool2"), self.signer)
 
     def test_only_what_does_not_install_is_left_out(self):
         for app in ("demo", "other"):
