@@ -163,7 +163,8 @@ def main():
         raise SystemExit(f"PROBLEM: {exc}") from exc
     finally:
         signer.close()
-    output(apt=str(Path("work/apt/InRelease").exists()).lower(), rpm=" ".join(names.get("rpm", [])), deb=" ".join(names.get("deb", [])),
+    output(apt=str(Path("work/apt/InRelease").exists()).lower(),
+           rpm=" ".join(names.get("rpm", [])), deb=" ".join(names.get("deb", [])),
            tags=" ".join(waiting))
 
 

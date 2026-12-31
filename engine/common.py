@@ -139,7 +139,8 @@ def published(store, releases, package, signer=None):
                 raise Problem(f"{tag}: missing trusted signature or legacy digest")
         if record.get("tag", f"{name}-{record['version']}") != tag:
             raise Problem(f"{tag}: wrong release record")
-        out.append(dict(record, tag=tag))
+        if record["version"] not in package["source"].get("exclude", []):
+            out.append(dict(record, tag=tag))
     return sorted(out, key=lambda r: version_key(r["version"]), reverse=True)
 
 

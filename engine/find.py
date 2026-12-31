@@ -37,7 +37,7 @@ def look(package, settings, store, releases):
     """Returns (what happened, new item or None, needs publishing)."""
     latest = sources.newest(package, settings)
     if latest is None:
-        return f"waiting: nothing is {settings.wait_days} days old yet", None, False
+        return "no eligible version after exclusions and waiting period", None, False
     name, version = package["name"], latest["version"]
     history = published(store, releases, package)
     if history and version_key(version) < version_key(history[0]["version"]):

@@ -31,8 +31,10 @@ class Publication(unittest.TestCase):
         store = FolderStore(folder.parent, "")
         record = folder / "release.json"
         record.write_text('{"name":"demo","version":"1"}')
-        package = {"name": "demo", "legacy": {"demo-1": file_hash(record)}}
+        package = {"name": "demo", "source": {}, "legacy": {"demo-1": file_hash(record)}}
         self.assertEqual(published(store, store.releases(), package, object())[0]["tag"], "demo-1")
+        package["source"]["exclude"] = ["1"]
+        self.assertEqual(published(store, store.releases(), package, object()), [])
         record.write_text(record.read_text() + " ")
         with self.assertRaisesRegex(Problem, "legacy digest"):
             published(store, store.releases(), package, object())

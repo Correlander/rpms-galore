@@ -174,22 +174,28 @@ def newest(package, settings, now=None):
     if kind not in SOURCES:
         raise Problem(f"[source] type must be one of {', '.join(SOURCES)}")
     needed, optional = SETTINGS[kind]
-    given = set(src) - {"type", "allow_no_checksum"}
+    excluded = src.get("exclude", [])
+    if not isinstance(excluded, list) or not all(isinstance(v, str) for v in excluded):
+        raise Problem("exclude must be a list of version strings")
+    given = set(src) - {"type", "allow_no_checksum", "exclude"}
     if needed - given or given - needed - optional:
         raise Problem(f"[source] is missing {sorted(needed - given)}, "
                       f"does not understand {sorted(given - needed - optional)}")
     now = now or datetime.now(timezone.utc)
     try:
         answers = list(SOURCES[kind](package))
-        ready = [a for a in answers if any(f in a for f in settings.formats)
-                 and old_enough(a.get("date"), settings.wait_days, now)]
+        matching = [a for a in answers if any(f in a for f in settings.formats)]
+        if not matching:
+            raise Problem("no matching versions or files. Check match and the vendor feed")
+        eligible = [a for a in matching if a["version"] not in excluded]
+        if not eligible:
+            return None
+        ready = [a for a in eligible if old_enough(a.get("date"), settings.wait_days, now)]
         for answer in ready:
             if not re.fullmatch(r"[0-9][A-Za-z0-9._+~-]{0,60}", answer["version"]):
                 raise Problem(f"unusual version number: {answer['version']!r}")
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Problem(f"the vendor's data does not look as expected: {exc!r}") from exc
-    if not any(f in a for a in answers for f in settings.formats):
-        raise Problem("no matching versions or files for the enabled formats. Check match and the vendor feed")
     best = max(ready, key=lambda a: version_key(a["version"]), default=None)
     for fmt in settings.formats:
         if best and "unclear" in best.get(fmt, {}):

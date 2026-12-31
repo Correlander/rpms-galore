@@ -50,6 +50,12 @@ class JsonSource(unittest.TestCase):
         with self.assertRaisesRegex(Problem, "no matching"):
             ask([proton("1.0", "2026-12-01", formats=("dmg",))], SKIP_WAIT="true")
 
+    def test_withdrawal_prevents_rediscovery(self):
+        with mock.patch.dict(PROTON, exclude=["2.0"]):
+            denied = proton("2.0", "2026-11-01")
+            self.assertIsNone(ask([denied]))
+            self.assertEqual(ask([denied, proton("1.0", "2026-10-01")])["version"], "1.0")
+
     def test_an_untidy_old_release_does_not_matter(self):
         old = proton("1.0.0", "2026-11-01", formats=["rpm", "rpm"])
         self.assertEqual(ask([old, proton("1.1.0", "2026-12-01")])["version"], "1.1.0")

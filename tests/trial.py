@@ -32,7 +32,7 @@ def main(folders):
         summary, errors, *_ = find.run(settings, store, packages)
         planned = {item["name"] for item in json.loads(Path("work/new/plan.json").read_text())}
         errors.extend(f"{p['name']} had no testable files" for p in packages
-                      if p["name"] not in planned and p["name"] not in errors)
+                      if p["name"] not in planned and p["name"] not in errors and not p["source"].get("exclude"))
         print(summary)
         if os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:

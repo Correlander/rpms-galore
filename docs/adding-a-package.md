@@ -86,4 +86,13 @@ signed_by = "1C27DF7A717BCBCAC760A84C0DB4B0701E5FB04A"
 ## Test and publish
 
 Open a pull request with your file. The **test** check installs the app on Fedora and Debian without
-publishing anything. Merge it to publish.
+publishing anything. Merge it to publish. You can also run **Actions > test > Run workflow**
+to check all configured apps with a temporary signing key.
+
+## Redistributing source
+
+Check the license for every app. The bundled Proton definitions resolve the upstream tag for each
+version and verify the desktop manifest version and GPL-3.0 license before publication. Their
+release notes link to the source commit and license. Keep corresponding source available while
+you distribute the binaries. GitHub's automatic source archives on your releases contain this
+template. For a new app, arrange source distribution according to its own terms.
