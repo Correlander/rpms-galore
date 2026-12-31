@@ -98,11 +98,15 @@ def json_source(package):
                **pick(package, files)}
 
 
-def github_source(package):
+def github_data(path):
     token = os.environ.get("GH_TOKEN")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return json.loads(fetch(f"https://api.github.com/repos/{path}", headers=headers))
+
+
+def github_source(package):
     repo = package["source"]["repo"]
-    releases = json.loads(fetch(f"https://api.github.com/repos/{repo}/releases?per_page=20", headers=headers))
+    releases = github_data(f"{repo}/releases?per_page=20")
     for rel in releases:
         if rel["draft"] or rel["prerelease"]:
             continue
@@ -196,6 +200,7 @@ def newest(package, settings, now=None):
 def key_file(package):
     return Path(package["folder"]) / f"{package['name']}.asc"
 
+
 def source_code(package, version):
     """Resolve a versioned GitHub source tag and check its desktop package metadata."""
     src = package["source"]
@@ -206,7 +211,7 @@ def source_code(package, version):
     try:
         owner, repo, tag = src["source_tag"].replace("{version}", version).split("/", 2)
         base = f"{owner}/{repo}"
-        ref = json.loads(fetch(f"https://api.github.com/repos/{base}/commits/{tag}"))
+        ref = github_data(f"{base}/commits/{tag}")
         sha = ref["sha"]
         url = f"https://raw.githubusercontent.com/{base}/{sha}/"
         manifest = json.loads(fetch(url + src["source_manifest"]))

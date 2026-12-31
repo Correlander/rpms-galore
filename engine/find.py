@@ -78,7 +78,9 @@ def look(package, settings, store, releases):
             item["tag"] = tag
         item["source"] = sources.source_code(package, version)
         weak = any("no_vendor_checksum" in f["vendor"] for f in item["files"].values())
+        undated = settings.wait_days and not latest.get("date")
         return (f"new: {version} ({', '.join(item['files'])})"
+                + (", no release date so no waiting period" if undated else "")
                 + (", NOT CHECKED: the vendor gives no checksum" if weak else "")), item, True
     return f"up to date: {version}", None, any(releases[r["tag"]]["pending"] for r in same)
 
@@ -121,6 +123,7 @@ def main():
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
             fh.write(summary + "\n")
+    unfinished = unfinished or os.environ.get("RETRY_DEPLOY") == "true"
     output(publish=str(new or unfinished).lower(), unfinished=str(unfinished).lower(),
            errors=" ".join(errors))
     if "--strict" in sys.argv and errors:

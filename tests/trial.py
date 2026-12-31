@@ -19,7 +19,12 @@ from tests.support import FolderStore, serve, test_signer
 
 def main(folders):
     settings = Settings({"SKIP_WAIT": "true"})
-    packages = [p for folder in folders for p in load_packages(folder)]
+    # A template copy can have the same app under packages/ and examples/.
+    by_name = {}
+    for folder in folders:
+        for package in load_packages(folder):
+            by_name.setdefault(package["name"], package)
+    packages = list(by_name.values())
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         releases = Path(tmp) / "releases"
         releases.mkdir()
